@@ -1,0 +1,398 @@
+#!/bin/bash
+
+#######################################################################
+# Copyright 2015--2016 Tom Scavo
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#######################################################################
+
+#######################################################################
+# help message
+#######################################################################
+
+display_help () {
+/bin/cat <<- HELP_MSG
+	NOTE: Run probe_shib_idps.sh before running this script!
+	
+	Given the results of a previously executed probe, this script
+	converts the flat text files produced by that probe into a set 
+	of JSON files suitable for display on a web page. 
+	Each run of this script also produces two IdP summary files in 
+	JSON file format.
+
+	Usage: ${0##*/} [-hvq] [-23] -d IO_DIR REGISTRAR_ID
+	
+	By default, the script produces three disjoint lists of Shibboleth 
+	IdPs, in three separate files. One file lists all instances of 
+	Shibboleth IdP V3, a second file lists all V2 instances, and a 
+	third file lists all Shibboleth IdP instances of unknown version. 
+	If the -3 option is given, only the list of Shibboleth IdP V3 
+	instances is output. Similarly, if the -2 option is given, only
+	the list of V2 instances is output.	
+HELP_MSG
+}
+
+#######################################################################
+# Bootstrap
+#######################################################################
+
+script_name=${0##*/}  # equivalent to basename $0
+script_bin=${0%/*}  # equivalent to dirname $0
+
+# library filenames
+COMMAND_PATHS_FILENAME=command_paths.sh
+COMPATIBLE_MKTEMP_FILENAME=compatible_mktemp.sh
+MD_TOOLS_FILENAME=md_tools.sh
+
+#######################################################################
+# Process command-line options and arguments
+#######################################################################
+
+print_v3_instances=true; print_v2_instances=true; print_v_unknown_instances=true
+
+help_mode=false; quiet_mode=false; verbose_mode=false
+local_opts=
+while getopts ":hqv23d:" opt; do
+	case $opt in
+		h)
+			help_mode=true
+			;;
+		q)
+			quiet_mode=true
+			verbose_mode=false
+			#local_opts="$local_opts -$opt"
+			;;
+		v)
+			quiet_mode=false
+			verbose_mode=true
+			local_opts="$local_opts -$opt"
+			;;
+		2)
+			print_v3_instances=false
+			print_v_unknown_instances=false
+			;;
+		3)
+			print_v2_instances=false
+			print_v_unknown_instances=false
+			;;
+		d)
+			io_dir="$OPTARG"
+			;;
+		\?)
+			echo "ERROR: $script_name: Unrecognized option: -$OPTARG" >&2
+			exit 2
+			;;
+		:)
+			echo "ERROR: $script_name: Option -$OPTARG requires an argument" >&2
+			exit 2
+			;;
+	esac
+done
+
+if $help_mode; then
+	display_help
+	exit 0
+fi
+
+# check the output directory
+if [ -z "$io_dir" ]; then
+	echo "ERROR: $script_name: IO_DIR (option -d) is missing" >&2
+	exit 2
+fi
+if [ ! -d "$io_dir" ]; then
+	echo "ERROR: $script_name: IO_DIR does not exist: $io_dir" >&2
+	exit 2
+fi
+$verbose_mode && printf "$script_name using IO_DIR: %s\n" "$io_dir"
+
+shift $(( OPTIND - 1 ))
+if [ "$#" -ne 1 ]; then
+	echo "ERROR: $script_name found $# command-line arguments (1 required)" >&2
+	exit 2
+fi
+registrarID=$1
+
+#######################################################################
+# Initialization
+#######################################################################
+
+# Load the compatibility script
+COMPATIBILITY_SCRIPT="$io_dir/compatibility.sh"
+$verbose_mode && printf "$script_name sourcing compatibility script: %s\n" "$COMPATIBILITY_SCRIPT"
+source "$COMPATIBILITY_SCRIPT" >&2
+exit_status=$?
+if [ $exit_status -ne 0 ]; then
+	echo "ERROR: $script_name failed to source $COMPATIBILITY_SCRIPT (exit status $exit_status)" >&2
+	exit $exit_status
+fi
+
+if $quiet_mode; then
+	# redirect stdout to the bit bucket (stderr below)
+	exec 1>/dev/null
+
+	# redirect stderr to a file
+	exec 2>"$ERROR_LOG_FILE"
+fi
+
+# determine the source lib directory
+if [ -z "$LIB_DIR" ]; then
+	echo "ERROR: $script_name requires env var LIB_DIR" >&2
+	exit 2
+fi
+if [ ! -d "$LIB_DIR" ]; then
+	echo "ERROR: $script_name: directory does not exist: $LIB_DIR" >&2
+	exit 2
+fi
+$verbose_mode && printf "$script_name using source lib directory: %s\n" "$LIB_DIR"
+
+# source lib files (always source command_paths first)
+for source_filename in $COMMAND_PATHS_FILENAME $COMPATIBLE_MKTEMP_FILENAME $MD_TOOLS_FILENAME; do
+	source_file="$LIB_DIR/$source_filename"
+	if [ ! -f "$source_file" ]; then
+		echo "ERROR: $script_name: file does not exist: $source_file" >&2
+		exit 2
+	fi
+	$verbose_mode && printf "$script_name sourcing lib file: %s\n" "$source_file"
+	source "$source_file" >&2
+	exit_status=$?
+	if [ $exit_status -ne 0 ]; then
+		echo "ERROR: ${script_name} failed to source script $source_file" >&2
+		exit $exit_status
+	fi
+done
+
+# create a temporary directory
+#tmp_dir=$( make_temp_file -d )
+#if [ ! -d "$tmp_dir" ] ; then
+#	printf "ERROR: $script_name unable to create temporary dir\n" >&2
+#	exit 2
+#fi
+#$verbose_mode && printf "$script_name creating temp dir: %s\n" "$tmp_dir"
+
+#######################################################################
+# Functions
+#######################################################################
+
+escape_special_json_chars () {
+	local str="$1"
+	echo "$str" | $_SED -e 's/"/\\"/g'
+}
+
+append_json_total_object () {
+	/bin/cat <<- JSON_TOTAL_OBJECT
+	  {
+	    "heading": "$heading",
+	    "value": $( printf "%d" $value )
+	  }
+JSON_TOTAL_OBJECT
+}
+
+print_summary_idps () {
+	# begin array
+	printf "[\n"
+
+	heading="Shibboleth IdPs"
+	value=0
+	if [ -f "$SHIB_LOG_FILE" ]; then
+		value=$( /bin/cat $SHIB_LOG_FILE \
+			| $_GREP " $registrarID\$" \
+			| /usr/bin/wc -l
+		)
+	fi
+	append_json_total_object
+	printf "  ,\n"
+
+	heading="Non-Shibboleth IdPs"
+	value=0
+	if [ -f "$NOT_SHIB_FILE" ]; then
+		value=$( /bin/cat $NOT_SHIB_FILE \
+			| $_GREP " $registrarID\$" \
+			| /usr/bin/wc -l
+		)
+	fi
+	append_json_total_object
+	printf "  ,\n"
+
+	heading="Non-SAML2 IdPs"
+	value=0
+	if [ -f "$NO_SAML2_HTTP_ENDPOINT_FILE" ]; then
+		value=$( /bin/cat $NO_SAML2_HTTP_ENDPOINT_FILE \
+			| $_GREP " $registrarID\$" \
+			| /usr/bin/wc -l
+		)
+	fi
+	append_json_total_object
+
+	# end array
+	printf "]\n"
+}
+
+print_summary_shib_idps () {
+	# begin array
+	printf "[\n"
+
+	heading="Shibboleth IdP V3"
+	value=0
+	if [ -f "$SHIB_LOG_FILE" ]; then
+		value=$( /bin/cat $SHIB_LOG_FILE \
+			| $_GREP " $registrarID\$" \
+			| $_GREP -F ' SHIB3 ' \
+			| /usr/bin/wc -l
+		)
+	fi
+	append_json_total_object
+	printf "  ,\n"
+
+	heading="Shibboleth IdP V2"
+	value=0
+	if [ -f "$SHIB_LOG_FILE" ]; then
+		value=$( /bin/cat $SHIB_LOG_FILE \
+			| $_GREP " $registrarID\$" \
+			| $_GREP -F ' SHIB2 ' \
+			| /usr/bin/wc -l
+		)
+	fi
+	append_json_total_object
+	printf "  ,\n"
+
+	heading="Shibboleth IdP V?"
+	value=0
+	if [ -f "$SHIB_LOG_FILE" ]; then
+		value=$( /bin/cat $SHIB_LOG_FILE \
+			| $_GREP " $registrarID\$" \
+			| $_GREP -F ' SHIB? ' \
+			| /usr/bin/wc -l
+		)
+	fi
+	append_json_total_object
+
+	# end array
+	printf "]\n"
+}
+
+append_json_object () {
+	local orgName=$( escape_special_json_chars "$orgName" )
+	local displayName=$( escape_special_json_chars "$displayName" )
+	local entityID=$( escape_special_json_chars "$entityID" )
+	local curlExitCode=$( escape_special_json_chars "$curlExitCode" )
+	local httpResponseCode=$( escape_special_json_chars "$httpResponseCode" )
+
+	/bin/cat <<- JSON_OBJECT
+	  {
+	    "OrganizationName": "$orgName",
+	    "DisplayName": "$displayName",
+	    "entityID": "$entityID",
+	    "curlExitCode": "$curlExitCode",
+	    "HTTPResponseCode": "$httpResponseCode"
+	  }
+JSON_OBJECT
+}
+
+print_list_shib_idps () {
+	n=$( echo "$entityIDs" | /usr/bin/wc -l )
+
+	# begin output list
+	printf "[\n"
+
+	isFirstObject=true
+	for entityID in $entityIDs; do
+		# print leading comma unless this is the first object in the array
+		if $isFirstObject; then
+			isFirstObject=false
+		else
+			printf "  ,\n"
+		fi
+		
+		# get the names for this IdP
+		names=$( /bin/cat "$IDP_NAMES_FILE" | $_GREP "\t$entityID\t" )
+		displayName=$( echo "$names" | $_CUT -f4 )
+		orgName=$( echo "$names" | $_CUT -f5 )
+		
+		# get the codes for this IdP
+		curlExitCode=$( echo "$names" | $_CUT -f1 )
+		httpResponseCode=$( echo "$names" | $_CUT -f2 )
+		
+		append_json_object
+	done
+
+	# end output list
+	printf "]\n"
+}
+
+#######################################################################
+# Main processing
+#######################################################################
+
+dateStr=$( /bin/date -u +%Y-%m-%d )
+
+# output files
+idp_summary_file="$io_dir/local-idp-summary-$dateStr.json"
+shib_idp_summary_file="$io_dir/local-shib-idp-summary-$dateStr.json"
+shib_idp_v3_list_file="$io_dir/local-shib-idp-v3-list-$dateStr.json"
+shib_idp_v2_list_file="$io_dir/local-shib-idp-v2-list-$dateStr.json"
+shib_idp_ver_unknown_list_file="$io_dir/local-shib-idp-ver-unknown-list-$dateStr.json"
+
+# clean up
+/bin/rm -f "$idp_summary_file"
+/bin/rm -f "$shib_idp_summary_file"
+/bin/rm -f "$shib_idp_v3_list_file"
+/bin/rm -f "$shib_idp_v2_list_file"
+/bin/rm -f "$shib_idp_ver_unknown_list_file"
+
+# print summary of IdPs
+$verbose_mode && printf "$script_name printing file: %s\n" "$idp_summary_file"
+print_summary_idps > "$idp_summary_file"
+
+# print summary of Shib IdPs
+$verbose_mode && printf "$script_name printing file: %s\n" "$shib_idp_summary_file"
+print_summary_shib_idps > "$shib_idp_summary_file"
+
+# print one or more lists of Shib IdPs
+if $print_v3_instances; then
+	# print list of Shib IdPs running V3
+	$verbose_mode && printf "$script_name printing file: %s\n" "$shib_idp_v3_list_file"
+	entityIDs=$( /bin/cat "$SHIB_LOG_FILE" \
+		| $_GREP " $registrarID\$" \
+		| $_GREP -F ' SHIB3 ' \
+		| $_CUT -f6 -d" " | $_SORT | $_UNIQ
+	)
+	if [ -n "$entityIDs" ]; then
+		print_list_shib_idps > "$shib_idp_v3_list_file"
+	fi
+fi
+if $print_v2_instances; then
+	# print list of Shib IdPs running V2
+	$verbose_mode && printf "$script_name printing file: %s\n" "$shib_idp_v2_list_file"
+	entityIDs=$( /bin/cat "$SHIB_LOG_FILE" \
+		| $_GREP " $registrarID\$" \
+		| $_GREP -F ' SHIB2 ' \
+		| $_CUT -f6 -d" " | $_SORT | $_UNIQ
+	)
+	if [ -n "$entityIDs" ]; then
+		print_list_shib_idps > "$shib_idp_v2_list_file"
+	fi
+fi
+if $print_v_unknown_instances; then
+	# print list of Shib IdPs running an unknown version
+	$verbose_mode && printf "$script_name printing file: %s\n" "$shib_idp_ver_unknown_list_file"
+	entityIDs=$( /bin/cat "$SHIB_LOG_FILE" \
+		| $_GREP " $registrarID\$" \
+		| $_GREP -F ' SHIB? ' \
+		| $_CUT -f6 -d" " | $_SORT | $_UNIQ
+	)
+	if [ -n "$entityIDs" ]; then
+		print_list_shib_idps > "$shib_idp_ver_unknown_list_file"
+	fi
+fi
+
+exit 0
