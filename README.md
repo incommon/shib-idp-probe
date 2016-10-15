@@ -22,15 +22,17 @@ $ ./install.sh $BIN_DIR $LIB_DIR
 
 A target directory will be created if one doesn't already exist. The following files will be installed:
 
-Executables:
-* list_local_shib_idps.sh
-* probe_shib_idps.sh
-* summarize_global_shib_idps.sh
+```Shell
+$ ls -1 $BIN_DIR
+list_local_shib_idps.sh
+probe_shib_idps.sh
+summarize_global_shib_idps.sh
 
-Library files:
-* extract_IdP_entityIDs.xsl
-* extract_IdP_names.xsl
-* extract_InCommon_IdP_entityIDs.xsl
+$ ls -1 $LIB_DIR 
+extract_IdP_entityIDs.xsl
+extract_IdP_names.xsl
+extract_InCommon_IdP_entityIDs.xsl
+```
 
 ## Overview
 
