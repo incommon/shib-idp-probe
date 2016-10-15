@@ -48,8 +48,8 @@ For more documentation, including numerous examples, see the [Shibboleth IdP Pro
 
 ## Compatibility
 
-These scripts are compatible with GNU/Linux and Mac OS.
+The bash scripts are compatible with both GNU/Linux and Mac OS. The XSLT scripts are written in XSLT 1.0.
 
 ## Dependencies
 
-* [Bash Library](../bash-library)
+* [Bash Library](/InCommon/bash-library)
