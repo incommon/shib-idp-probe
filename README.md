@@ -22,6 +22,16 @@ $ ./install.sh $BIN_DIR $LIB_DIR
 
 An installation directory will be created if it doesn't already exist.
 
+## Overview
+
+Given a list of entityIDs and a metadata source, bash script ``probe_shib_idps.sh`` probes each entity and determines which of the entityIDs correspond to Shibboleth IdP deployments. For each such deployment, the script determines whether it is based on Shibboleth IdP V2 or V3 software.  See the inline help file for details:
+
+```Shell
+$ $BIN_DIR/probe_shib_idps.sh -h
+```
+
+For more documentation, including numerous examples, see the [Shibboleth IdP Probe](https://wiki.shibboleth.net/confluence/x/rIBEAQ) topic in the Shibboleth wiki.
+
 ## Compatibility
 
 These scripts are compatible with GNU/Linux and Mac OS.
