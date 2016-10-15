@@ -2,20 +2,6 @@
 
 Probe a Shibboleth IdP deployment to determine software version
 
-## Contents
-
-Executables:
-
-* list_local_shib_idps.sh
-* probe_shib_idps.sh
-* summarize_global_shib_idps.sh
-
-Library files:
-
-* extract_IdP_entityIDs.xsl
-* extract_IdP_names.xsl
-* extract_InCommon_IdP_entityIDs.xsl
-
 ## Installation
 
 Download the source, change directory to the source directory, and install the source into ``/tmp`` as follows:
@@ -34,7 +20,17 @@ $ export LIB_DIR=$HOME/lib
 $ ./install.sh $BIN_DIR $LIB_DIR
 ```
 
-An installation directory will be created if it doesn't already exist.
+A target directory will be created if one doesn't already exist. The following files will be installed:
+
+Executables:
+* list_local_shib_idps.sh
+* probe_shib_idps.sh
+* summarize_global_shib_idps.sh
+
+Library files:
+* extract_IdP_entityIDs.xsl
+* extract_IdP_names.xsl
+* extract_InCommon_IdP_entityIDs.xsl
 
 ## Overview
 
