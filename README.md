@@ -2,6 +2,20 @@
 
 Probe a Shibboleth IdP deployment to determine software version
 
+## Contents
+
+Executables:
+
+* list_local_shib_idps.sh
+* probe_shib_idps.sh
+* summarize_global_shib_idps.sh
+
+Library files:
+
+* extract_IdP_entityIDs.xsl
+* extract_IdP_names.xsl
+* extract_InCommon_IdP_entityIDs.xsl
+
 ## Installation
 
 Download the source, change directory to the source directory, and install the source into ``/tmp`` as follows:
@@ -38,4 +52,4 @@ These scripts are compatible with GNU/Linux and Mac OS.
 
 ## Dependencies
 
-* [Bash Library](https://github.internet2.edu/InCommon/bash-library)
+* [Bash Library](../bash-library)
