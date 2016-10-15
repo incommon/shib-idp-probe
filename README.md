@@ -52,4 +52,4 @@ The bash scripts are compatible with both GNU/Linux and Mac OS. The XSLT scripts
 
 ## Dependencies
 
-* [Bash Library](/InCommon/bash-library)
+* [Bash Library](https://github.internet2.edu/InCommon/bash-library)
