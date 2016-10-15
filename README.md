@@ -34,13 +34,27 @@ Library files:
 
 ## Overview
 
-Given a list of entityIDs and a metadata source, bash script ``probe_shib_idps.sh`` probes each entity and determines which of the entityIDs correspond to Shibboleth IdP deployments. For each such deployment, the script determines whether it is based on Shibboleth IdP V2 or V3 software.  See the inline help file for details:
+Given a list of entityIDs and a metadata source, bash script ``probe_shib_idps.sh`` probes each entity and determines which of the entityIDs correspond to Shibboleth IdP deployments. For each such deployment, the script determines whether it is based on Shibboleth IdP V2 or V3 software. For example:
+
+```Shell
+# The base URL of a Metadata Query Server
+$ MDQ_BASE_URL=http://mdq-beta.incommon.org/global
+
+# The entityID of a Shibboleth IdP
+$ id=urn:mace:incommon:internet2.edu
+
+# Using metadata from the MDQ server, probe the Shibboleth IdP
+$ $BIN_DIR/probe_shib_idps.sh -u $MDQ_BASE_URL $id
+0 redirects:0;response:404;dns:0.530;tcp:0.563;ssl:0.726;total:0.753 https://origin.internet2.edu/idp/profile/Status SHIB3
+```
+
+See the inline help file for details:
 
 ```Shell
 $ $BIN_DIR/probe_shib_idps.sh -h
 ```
 
-For more documentation, including numerous examples, see the [Shibboleth IdP Probe](https://wiki.shibboleth.net/confluence/x/rIBEAQ) topic in the Shibboleth wiki.
+For additional documentation, including numerous examples, see the [Shibboleth IdP Probe](https://wiki.shibboleth.net/confluence/x/rIBEAQ) topic in the Shibboleth wiki.
 
 ## Compatibility
 
