@@ -29,12 +29,15 @@ display_help () {
 	represents a single registrar. The output of this script is a 
 	JSON file suitable for display on a web page. 
 
-	Usage: ${0##*/} [-hvq] -d IO_DIR
+	Usage: ${0##*/} [-hvq] -d IO_DIR [-o OUT_DIR]
 	
-	The -d option is required. Its argument is the output directory
-	of the probe. This script reads/writes that directory.
-	
-	
+	The -d option is required. The IO_DIR argument is an input 
+	directory that contains the output of the probe_shib_idps.sh 
+	script (which happens to have an identical command-line option, 
+	btw). The OUT_DIR argument to the -o option is the output 
+	directory for the current script. All of the JSON files will 
+	be written to this directory. If the -o option is omitted, the 
+	JSON files will be written to IO_DIR instead.
 HELP_MSG
 }
 
@@ -56,7 +59,7 @@ MD_TOOLS_FILENAME=md_tools.sh
 
 help_mode=false; quiet_mode=false; verbose_mode=false
 local_opts=
-while getopts ":hqv3d:" opt; do
+while getopts ":hqv3d:o:" opt; do
 	case $opt in
 		h)
 			help_mode=true
@@ -74,6 +77,9 @@ while getopts ":hqv3d:" opt; do
 		d)
 			io_dir="$OPTARG"
 			;;
+		o)
+			out_dir="$OPTARG"
+			;;
 		\?)
 			echo "ERROR: $script_name: Unrecognized option: -$OPTARG" >&2
 			exit 2
@@ -90,7 +96,7 @@ if $help_mode; then
 	exit 0
 fi
 
-# check the output directory
+# check the IO directory
 if [ -z "$io_dir" ]; then
 	echo "ERROR: $script_name: IO_DIR (option -d) is missing" >&2
 	exit 2
@@ -100,6 +106,17 @@ if [ ! -d "$io_dir" ]; then
 	exit 2
 fi
 $verbose_mode && printf "$script_name using IO_DIR: %s\n" "$io_dir"
+
+# check the output directory
+if [ -z "$out_dir" ]; then
+	out_dir="$io_dir"
+else
+	if [ ! -d "$out_dir" ]; then
+		echo "ERROR: $script_name: OUT_DIR does not exist: $out_dir" >&2
+		exit 2
+	fi
+fi
+$verbose_mode && printf "$script_name using OUT_DIR: %s\n" "$out_dir"
 
 shift $(( OPTIND - 1 ))
 if [ "$#" -ne 0 ]; then
@@ -261,8 +278,7 @@ print_idp_summary () {
 # Main processing
 #######################################################################
 
-dateStr=$( /bin/date -u +%Y-%m-%d )
-global_idp_summary_file="$io_dir/global-idp-summary-$dateStr.json"
+global_idp_summary_file="$out_dir/global-idp-summary.json"
 /bin/rm -f "$global_idp_summary_file"
 
 # this file has tab-separated fields

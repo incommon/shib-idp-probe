@@ -30,7 +30,15 @@ display_help () {
 	Each run of this script also produces two IdP summary files in 
 	JSON file format.
 
-	Usage: ${0##*/} [-hvq] [-23] -d IO_DIR REGISTRAR_ID
+	Usage: ${0##*/} [-hvq] [-23] -d IO_DIR [-o OUT_DIR] REGISTRAR_ID
+	
+	The -d option is required. The IO_DIR argument is an input 
+	directory that contains the output of the probe_shib_idps.sh 
+	script (which happens to have an identical command-line option, 
+	btw). The OUT_DIR argument to the -o option is the output 
+	directory for the current script. All of the JSON files will 
+	be written to this directory. If the -o option is omitted, the 
+	JSON files will be written to IO_DIR instead.
 	
 	By default, the script produces three disjoint lists of Shibboleth 
 	IdPs, in three separate files. One file lists all instances of 
@@ -62,7 +70,7 @@ print_v3_instances=true; print_v2_instances=true; print_v_unknown_instances=true
 
 help_mode=false; quiet_mode=false; verbose_mode=false
 local_opts=
-while getopts ":hqv23d:" opt; do
+while getopts ":hqv23d:o:" opt; do
 	case $opt in
 		h)
 			help_mode=true
@@ -88,6 +96,9 @@ while getopts ":hqv23d:" opt; do
 		d)
 			io_dir="$OPTARG"
 			;;
+		o)
+			out_dir="$OPTARG"
+			;;
 		\?)
 			echo "ERROR: $script_name: Unrecognized option: -$OPTARG" >&2
 			exit 2
@@ -104,7 +115,7 @@ if $help_mode; then
 	exit 0
 fi
 
-# check the output directory
+# check the IO directory
 if [ -z "$io_dir" ]; then
 	echo "ERROR: $script_name: IO_DIR (option -d) is missing" >&2
 	exit 2
@@ -114,6 +125,17 @@ if [ ! -d "$io_dir" ]; then
 	exit 2
 fi
 $verbose_mode && printf "$script_name using IO_DIR: %s\n" "$io_dir"
+
+# check the output directory
+if [ -z "$out_dir" ]; then
+	out_dir="$io_dir"
+else
+	if [ ! -d "$out_dir" ]; then
+		echo "ERROR: $script_name: OUT_DIR does not exist: $out_dir" >&2
+		exit 2
+	fi
+fi
+$verbose_mode && printf "$script_name using OUT_DIR: %s\n" "$out_dir"
 
 shift $(( OPTIND - 1 ))
 if [ "$#" -ne 1 ]; then
@@ -333,14 +355,12 @@ print_list_shib_idps () {
 # Main processing
 #######################################################################
 
-dateStr=$( /bin/date -u +%Y-%m-%d )
-
 # output files
-idp_summary_file="$io_dir/local-idp-summary-$dateStr.json"
-shib_idp_summary_file="$io_dir/local-shib-idp-summary-$dateStr.json"
-shib_idp_v3_list_file="$io_dir/local-shib-idp-v3-list-$dateStr.json"
-shib_idp_v2_list_file="$io_dir/local-shib-idp-v2-list-$dateStr.json"
-shib_idp_ver_unknown_list_file="$io_dir/local-shib-idp-ver-unknown-list-$dateStr.json"
+idp_summary_file="$out_dir/local-idp-summary.json"
+shib_idp_summary_file="$out_dir/local-shib-idp-summary.json"
+shib_idp_v3_list_file="$out_dir/local-shib-idp-v3-list.json"
+shib_idp_v2_list_file="$out_dir/local-shib-idp-v2-list.json"
+shib_idp_ver_unknown_list_file="$out_dir/local-shib-idp-ver-unknown-list.json"
 
 # clean up
 /bin/rm -f "$idp_summary_file"
