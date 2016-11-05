@@ -4,7 +4,7 @@ Probe a Shibboleth IdP deployment to determine software version
 
 ## Installation
 
-Download the source, change directory to the source directory, and install the source into ``/tmp`` as follows:
+Download the dependent [Bash Library](https://github.internet2.edu/InCommon/bash-library) source, change directory to the source directory, and install the source into ``/tmp`` as follows:
 
 ```Shell
 $ export BIN_DIR=/tmp/bin
@@ -24,14 +24,42 @@ A target directory will be created if one doesn't already exist. The following f
 
 ```Shell
 $ ls -1 $BIN_DIR
+cget.sh
+
+$ ls -1 $LIB_DIR 
+command_paths.sh
+compatible_date.sh
+compatible_mktemp.sh
+extract_entity.xsl
+http_tools.sh
+md_tools.sh
+```
+
+Next download the Shibboleth IdP Probe project source, change directory to the source directory, and install the source on top of the previous installation:
+
+```Shell
+$ ./install.sh $BIN_DIR $LIB_DIR
+```
+
+The following files will be installed:
+
+```Shell
+$ ls -1 $BIN_DIR
+cget.sh
 list_local_shib_idps.sh
 probe_shib_idps.sh
 summarize_global_shib_idps.sh
 
 $ ls -1 $LIB_DIR 
+command_paths.sh
+compatible_date.sh
+compatible_mktemp.sh
+extract_entity.xsl
 extract_IdP_entityIDs.xsl
 extract_IdP_names.xsl
 extract_InCommon_IdP_entityIDs.xsl
+http_tools.sh
+md_tools.sh
 ```
 
 ## Overview
