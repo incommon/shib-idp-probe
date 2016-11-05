@@ -54,10 +54,10 @@ $ ls -1 $LIB_DIR
 command_paths.sh
 compatible_date.sh
 compatible_mktemp.sh
-extract_entity.xsl
 extract_IdP_entityIDs.xsl
 extract_IdP_names.xsl
 extract_InCommon_IdP_entityIDs.xsl
+extract_entity.xsl
 http_tools.sh
 md_tools.sh
 ```
