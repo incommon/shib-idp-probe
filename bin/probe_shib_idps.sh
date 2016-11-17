@@ -627,7 +627,10 @@ $verbose_mode && printf "$script_name using curl opts: %s\n" "$curl_opts"
 		)
 		# terminate the for-loop if a valid endpoint location was found
 		if [ -n "$location" ]; then
-			response_code=$( /usr/bin/curl --silent $curl_opts \
+			response_code=$( /usr/bin/curl --silent \
+				--connect-timeout 2 --max-time 4 \
+				--insecure --tlsv1 \
+				--location --max-redirs 7 \
 				--user-agent "${user_agent_string}" \
 				--output /dev/null \
 				--write-out '%{http_code}' \
