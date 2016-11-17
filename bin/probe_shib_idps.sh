@@ -618,21 +618,35 @@ $verbose_mode && printf "$script_name using curl opts: %s\n" "$curl_opts"
 		registrarID=NULL
 	fi
 	
-	# extract a SAML2 HTTP endpoint location from the entity descriptor
+	# extract a valid SAML2 HTTP endpoint location from the entity descriptor
 	for binding in Redirect POST POST-SimpleSign; do
 		location=$( echo "$entityDescriptor" \
 			| $_GREP -E '<(md:)?SingleSignOnService ' \
 			| $_GREP -F -m 1 ' Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-'$binding'"' \
 			| $_SED -e 's/^.* Location="\([^"]*\)".*$/\1/'
 		)
-		# terminate the for-loop if a location was found
-		[ -n "$location" ] && break
+		# terminate the for-loop if a valid endpoint location was found
+		if [ -n "$location" ]; then
+			response_code=$( /usr/bin/curl --silent $curl_opts \
+				--user-agent "${user_agent_string}" \
+				--output /dev/null \
+				--write-out '%{http_code}' \
+				"$location"
+			)
+			status_code=$?
+			if [ "$status_code" -eq 0 ] && [ "$response_code" -eq 404 ]; then
+				echo "ERROR: $script_name: unable to resolve endpoint location: $location" >&2
+				location=
+				continue
+			fi
+			break
+		fi
 	done
 	
 	# if there is no SAML2 HTTP endpoint location, short-circuit the while-loop
 	if [ -z "$location" ]; then
 		print_no_saml2_http_endpoint_logfile "$entityID" "$registrarID"
-		echo "INFO: $script_name: IdP has no SAML2 HTTP endpoint location: $entityID"
+		echo "INFO: $script_name: IdP has no valid SAML2 HTTP endpoint location: $entityID"
 		continue
 	fi
 	
