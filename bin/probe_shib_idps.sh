@@ -582,7 +582,7 @@ $verbose_mode && printf "$script_name using curl opts: %s\n" "$curl_opts"
 	if $md_file_mode; then
 		entityDescriptor=$( getEntityFromFile -f "$md_path" $entityID )
 	else
-		entityDescriptor=$( getEntityFromServer -d "$TMP_DIR" -u "$mdq_base_url" $entityID )
+		entityDescriptor=$( getEntityFromServer -T "$TMP_DIR" -u "$mdq_base_url" $entityID )
 	fi
 	return_code=$?
 	if [ "$return_code" -ne 0 ]; then
