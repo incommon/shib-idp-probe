@@ -59,7 +59,7 @@ MD_TOOLS_FILENAME=md_tools.sh
 
 help_mode=false; quiet_mode=false; verbose_mode=false
 local_opts=
-while getopts ":hqv3d:o:" opt; do
+while getopts ":hqvd:o:" opt; do
 	case $opt in
 		h)
 			help_mode=true
@@ -138,6 +138,28 @@ if [ $exit_status -ne 0 ]; then
 	exit $exit_status
 fi
 
+# sanity check
+if [ ! -f "$SHIB_IDP_NAMES_FILE" ]; then
+	printf "ERROR: SHIB_IDP_NAMES_FILE does not exist: %s\n" "$SHIB_IDP_NAMES_FILE" >&2
+	exit 2
+fi
+$verbose_mode && printf "$script_name using SHIB_IDP_NAMES_FILE: %s\n" "$SHIB_IDP_NAMES_FILE"
+if [ ! -f "$SHIB_IDP_VERSION_LOG_FILE" ]; then
+	printf "ERROR: SHIB_IDP_VERSION_LOG_FILE does not exist: %s\n" "$SHIB_IDP_VERSION_LOG_FILE" >&2
+	exit 2
+fi
+$verbose_mode && printf "$script_name using SHIB_IDP_VERSION_LOG_FILE: %s\n" "$SHIB_IDP_VERSION_LOG_FILE"
+if [ ! -f "$SHIB_IDP_LOG_FILE" ]; then
+	printf "ERROR: SHIB_IDP_LOG_FILE does not exist: %s\n" "$SHIB_IDP_LOG_FILE" >&2
+	exit 2
+fi
+$verbose_mode && printf "$script_name using SHIB_IDP_LOG_FILE: %s\n" "$SHIB_IDP_LOG_FILE"
+if [ ! -f "$NOT_SHIB_IDP_FILE" ]; then
+	printf "ERROR: NOT_SHIB_IDP_FILE does not exist: %s\n" "$NOT_SHIB_IDP_FILE" >&2
+	exit 2
+fi
+$verbose_mode && printf "$script_name using NOT_SHIB_IDP_FILE: %s\n" "$NOT_SHIB_IDP_FILE"
+
 if $quiet_mode; then
 	# redirect stdout to the bit bucket (stderr below)
 	exec 1>/dev/null
@@ -181,12 +203,12 @@ append_json_object () {
 	/bin/cat <<- JSON_OBJECT
 	  {
 	    "registrarID": "$registrarID",
-	    "numShibIdPsVersion2": $( printf "%d" "$num_shib_v2_idps" ),
 	    "numShibIdPsVersion3": $( printf "%d" "$num_shib_v3_idps" ),
+	    "numShibIdPsVersion2": $( printf "%d" "$num_shib_v2_idps" ),
 	    "numShibIdPsVersionUnknown": $( printf "%d" "$num_shib_v_unknown_idps" ),
+	    "numShibIdPsNotProbed": $( printf "%d" "$num_shib_idps_not_probed" ),
 	    "totalNumShibIdPs": $( printf "%d" "$total_num_shib_idps" ),
 	    "numNonShibIdPs": $( printf "%d" "$num_non_shib_idps" ),
-	    "numIdPsNoSAML2": $( printf "%d" "$num_idps_no_saml2" ),
 	    "totalNumIdPs": $( printf "%d" "$total_num_idps" )
 	  }
 JSON_OBJECT
@@ -207,65 +229,66 @@ print_idp_summary () {
 			printf "  ,\n"
 		fi
 				
-		# How many IdPs are Shibboleth V2 IdPs?
-		num_shib_v2_idps=0
-		if [ -f "$SHIB_LOG_FILE" ]; then
-			num_shib_v2_idps=$( /bin/cat "$SHIB_LOG_FILE" \
-				| $_GREP " $registrarID\$" \
-				| $_GREP -F ' SHIB2 ' \
-				| /usr/bin/wc -l 
-			)
-		fi
-
 		# How many IdPs are Shibboleth V3 IdPs?
 		num_shib_v3_idps=0
-		if [ -f "$SHIB_LOG_FILE" ]; then
-			num_shib_v3_idps=$( /bin/cat "$SHIB_LOG_FILE" \
+		if [ -f "$SHIB_IDP_VERSION_LOG_FILE" ]; then
+			num_shib_v3_idps=$( /bin/cat "$SHIB_IDP_VERSION_LOG_FILE" \
 				| $_GREP " $registrarID\$" \
 				| $_GREP -F ' SHIB3 ' \
 				| /usr/bin/wc -l 
 			)
 		fi
 
+		# How many IdPs are Shibboleth V2 IdPs?
+		num_shib_v2_idps=0
+		if [ -f "$SHIB_IDP_VERSION_LOG_FILE" ]; then
+			num_shib_v2_idps=$( /bin/cat "$SHIB_IDP_VERSION_LOG_FILE" \
+				| $_GREP " $registrarID\$" \
+				| $_GREP -F ' SHIB2 ' \
+				| /usr/bin/wc -l 
+			)
+		fi
+
 		# How many IdPs are Shibboleth IdPs of unknown version?
 		num_shib_v_unknown_idps=0
-		if [ -f "$SHIB_LOG_FILE" ]; then
-			num_shib_v_unknown_idps=$( /bin/cat "$SHIB_LOG_FILE" \
+		if [ -f "$SHIB_IDP_VERSION_LOG_FILE" ]; then
+			num_shib_v_unknown_idps=$( /bin/cat "$SHIB_IDP_VERSION_LOG_FILE" \
 				| $_GREP " $registrarID\$" \
 				| $_GREP -F ' SHIB? ' \
 				| /usr/bin/wc -l 
 			)
 		fi
 
-		# How many total IdPs are Shibboleth IdPs?
+		# How many Shibboleth IdPs were NOT probed?
+		num_shib_idps_not_probed=0
+		if [ -f "$SHIB_IDP_LOG_FILE" ]; then
+			num_shib_idps_not_probed=$( /bin/cat "$SHIB_IDP_LOG_FILE" \
+				| $_GREP " $registrarID\$" \
+				| $_GREP -F ' FAIL ' \
+				| /usr/bin/wc -l 
+			)
+		fi
+
+		# How many Shibboleth IdPs in total?
 		total_num_shib_idps=0
-		if [ -f "$SHIB_LOG_FILE" ]; then
-			total_num_shib_idps=$( /bin/cat "$SHIB_LOG_FILE" \
+		if [ -f "$SHIB_IDP_LOG_FILE" ]; then
+			total_num_shib_idps=$( /bin/cat "$SHIB_IDP_LOG_FILE" \
 				| $_GREP " $registrarID\$" \
 				| /usr/bin/wc -l 
 			)
 		fi
 
-		# How many total IdPs are not Shibboleth IdPs?
+		# How many IdPs are not Shibboleth IdPs?
 		num_non_shib_idps=0
-		if [ -f "$NOT_SHIB_FILE" ]; then
-			num_non_shib_idps=$( /bin/cat "$NOT_SHIB_FILE" \
-				| $_GREP " $registrarID\$" \
-				| /usr/bin/wc -l 
-			)
-		fi
-
-		# How many IdPs do not have a SAML2 HTTP endpoint?
-		num_idps_no_saml2=0
-		if [ -f "$NO_SAML2_HTTP_ENDPOINT_FILE" ]; then
-			num_idps_no_saml2=$( /bin/cat "$NO_SAML2_HTTP_ENDPOINT_FILE" \
+		if [ -f "$NOT_SHIB_IDP_FILE" ]; then
+			num_non_shib_idps=$( /bin/cat "$NOT_SHIB_IDP_FILE" \
 				| $_GREP " $registrarID\$" \
 				| /usr/bin/wc -l 
 			)
 		fi
 
 		# How many total IdPs?
-		total_num_idps=$(( $total_num_shib_idps + $num_non_shib_idps + $num_idps_no_saml2 ))
+		total_num_idps=$(( $total_num_shib_idps + $num_non_shib_idps ))
 
 		append_json_object
 	done
@@ -282,8 +305,8 @@ global_idp_summary_file="$out_dir/global-idp-summary.json"
 /bin/rm -f "$global_idp_summary_file"
 
 # this file has tab-separated fields
-registrarIDs=$( /bin/cat "$IDP_NAMES_FILE" \
-	| $_CUT -f6 | $_SORT | $_UNIQ
+registrarIDs=$( /bin/cat "$SHIB_IDP_NAMES_FILE" \
+	| $_CUT -f4 | $_SORT | $_UNIQ
 )
 if [ -n "$registrarIDs" ]; then
 	$verbose_mode && printf "$script_name printing file: %s\n" "$global_idp_summary_file"

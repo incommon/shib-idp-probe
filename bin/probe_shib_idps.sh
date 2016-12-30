@@ -16,7 +16,7 @@
 # limitations under the License.
 #######################################################################
 
-script_version="1.4"
+script_version="2.0"
 user_agent_string="Shibboleth IdP Probe ${script_version}"
 
 #######################################################################
@@ -35,96 +35,142 @@ display_help () {
 	This script ignores non-IdPs. Non-Shibboleth IdPs are also ignored. 
 	This script probes Shibboleth IdP deployments only.
 
-	Usage: ${0##*/} [-hvq] [-t CONNECT_TIME -m MAX_TIME] (-u MDQ_BASE_URL | -f MD_PATH) [-d OUT_DIR] [ID ...]
+	Usage: ${0##*/} [-hvq] [-t CONNECT_TIME [-m MAX_TIME]] [-r MAX_REDIRS] [-f MD_PATH] [-c CONFIG_FILE] [-d OUT_DIR] [ID ...]
 	
 	The script optionally takes a sequence of identifiers on the command
 	line. If none are given, the script takes its input from stdin.
 	
 	The script iterates over all input identifiers. For each identifier, 
-	if the corresponding entity is a Shibboleth IdP, the script sends a 
-	Shibboleth IdP V2 Status request to a well-known endpoint location at 
-	that IdP. If the HTTP response code is 200 and the response starts with 
-	"ok", then we know the IdP is based on the Shibboleth IdP V2 software. 
-	If, OTOH, the HTTP response code is 404, it is likely the IdP is based 
-	on the Shibboleth IdP V3 software (since V3 has no such Status endpoint). 
-	Other results are inconclusive.
-	
+	entity metadata is checked to make sure it contains an IdP role. 
+	If so, an SSO endpoint is chosen. (The script chooses either a SAML2 
+	HTTP-Redirect, SAML2 HTTP-POST, or proprietary Shibboleth SSO 
+	endpoint, in that order.) Using the chosen endpoint, the script 
+	determines if the IdP is a Shibboleth IdP. If so, the endpoint is 
+	probed for liveness. If this initial probe fails, we conclude that 
+	the IdP is running an unknown version of the Shibboleth IdP software. 
+	No further processing is performed.
+
+	If the initial probe indicates the endpoint is live, probe the 
+	well-known Shibboleth IdP V2 Status URL. If the HTTP response code 
+	is 200 and the response body starts with "ok", then we know the IdP 
+	is a V2 IdP. If, OTOH, the response code is 404, it is likely the 
+	IdP is a V3 IdP (since V3 has no such Status endpoint). In all other 
+	cases, the result is inconclusive and we conclude the IdP is running 
+	an unknown Shibboleth version.
+
 	Options:
 	   -h      Display this message
 	   -v      Write verbose messages to stdout
 	   -q      Run quietly (i.e., write no messages to stdout/stderr)
 	   -t      Time (in secs) allotted to connect to the host
 	   -m      Maximum time (in secs) allotted to a complete probe
-	   -u      Base URL of a Metadata Query Server
+	   -r      Maximum number of HTTP redirects followed
 	   -f      Path to a local metadata file
+	   -c      Path to a custom config file
 	   -d      Path to an output directory
 
 	Option -h is mutually exclusive of all other options. Options
-	-q and -v are mutually exclusive of each other. Options -u and -f 
-	are mutually exclusive of each other as well. Option -d is required
-	if file output is desired.
+	-q and -v are mutually exclusive of each other.
 
 	The argument of the -t option is the TCP connect time, that is, 
-	the maximum time (in secs) allotted to the TCP connection. Note 
-	that the TCP connect time includes the time it takes to do a 
-	DNS name lookup. Since the latter is unconstrained, it may
-	consume all available TCP connect time. Thus the TCP connect 
-	time should be kept small (say, less than 10 seconds) since 
-	larger values will slow this script considerably.
+	the time (in secs) allotted to obtain a TCP connection. The
+	default connect time is specified in the config file.
+	
+	Note that the TCP connect time includes the time it takes to  
+	perform a DNS name lookup. Since the latter is unconstrained, 
+	it may consume all available TCP connect time. Thus the TCP 
+	connect time should be kept small (on the order of a few seconds) 
+	since larger values will slow this script considerably.
 
 	The argument of the -m option is the maximum total time (in secs)
 	allotted to each probe. A reasonable value is a few seconds
 	beyond the TCP connect time. Any value less than the TCP connect
-	time causes the script to immediately fail.
+	time causes the script to immediately fail. The default value of
+	this option is specified in the config file.
 	
-	Entity metadata is required to process each identifier. Metadata is 
-	obtained in one of two ways, by consulting a Metadata Query Server 
-	just-in-time or by using a suitably comprehensive metadata aggregate
-	(perhaps the same aggregate from which the entityIDs were taken). 
-	These correspond to options -u and -f, respectively. Exactly one of 
-	these options is required.
+	For best results, the script follows redirects. The argument of
+	the -r option is the maximum number of redirects followed. The
+	default value of this option is specified in the config file.
 	
-	Option -f takes an optional file argument (MD_PATH), the absolute 
-	path to a local SAML metadata file. The script searches this file for 
-	a corresponding entity descriptor as it processes each identifier.
+	Option -f specifies a file argument (MD_PATH), the absolute path 
+	to a local SAML metadata file. The script searches this file for a 
+	corresponding entity descriptor as it processes each identifier.
+	If the -f option is omitted, the script requests metadata just-
+	in-time from a metadata query server (i.e., a server that conforms
+	to the Metadata Query Protocol). The base URL of the metadata
+	query server is specified in the config file.
 	
-	Option -u takes an optional URI argument (MDQ_BASE_URL), the base 
-	URL of a Metadata Query Server (i.e., a server that conforms to the 
-	Metadata Query Protocol). The base URL is used to construct an MDQ 
-	request URL, which the script uses to request entity metadata 
-	just-in-time.
+	CONFIGURATION
+	
+	The script reads a file of config parameters. By default, the 
+	script loads the config file at the following file location:
+	
+	  $config_file_default
+	
+	A custom config file is loaded instead if the -c option is
+	included on the command line. In either case, the following 
+	parameters are initialized in the config file:
+	
+	  MDQ_BASE_URL
+	  CONNECT_TIMEOUT_DEFAULT
+	  MAX_REDIRS_DEFAULT
+	  SAML2_SP_ENTITY_ID
+	  SAML2_SP_ACS_URL
+	  SAML2_SP_ACS_BINDING
+	  SAML1_SP_ENTITY_ID
+	  SAML1_SP_ACS_URL
+	  SAML1_SP_ACS_BINDING
+	  
+	The MDQ_BASE_URL is the base URL of a metadata query server 
+	(i.e., a server that conforms to the Metadata Query Protocol). 
+	The base URL is used to construct an MDQ request URL, which the 
+	script uses to request entity metadata just-in-time.
+	
+	The three SAML2_SP parameters define a SAML2 SP, that is, an SP
+	with one or more SAML2 browser-facing endpoints in metadata. The 
+	SAML AuthnRequest transmitted to the IdP contains the values of 
+	these parameters. Note: An IdP reacts differently to requests 
+	from different SPs. Changing the values of these parameters will
+	likely produce different probe results.
+	
+	Similarly, the three SAML1_SP parameters define a SAML1 SP, that
+	is, an SP with a SAML1 browser-facing endpoint in metadata. 
+	(Since any given SP may support both SAML2 and SAML1, the
+	SAML1_SP_ENTITY_ID parameter may be identical to the
+	SAML2_SP_ENTITY_ID parameter.)
 	
 	LIBRARY
 	
-	Environment variable LIB_DIR specifies a directory containing at
-	least the following library files, which act as helper scripts for 
-	${0##*/}:
+	The required environment variable LIB_DIR specifies a directory 
+	containing at least the following library files, which act as 
+	helper scripts for ${0##*/}:
 
 	$LIB_FILENAMES
 	
 	STANDARD OUTPUT
 	
-	By default, the script outputs an abbreviated log to stdout (but 
-	this may be suppressed by use of the -q option). A line of 
+	By default, the script outputs an abbreviated log to stdout 
+	(but this may be suppressed by use of the -q option). There 
+	is one line of output for every Status URL probed. A line of
 	standard output has the following space-delimited fields:
 
-	  1) code: a curl exit code
+	  1) code: a curl error code
 	  2) output: a curl output string
-	  3) statusURL: the URL of the probed Status endpoint
+	  3) statusURL: the URL of a Shibboleth V2 Status endpoint
 	  4) SHIBV: Shibboleth version indicator
 
 	  See the curl man page (http://linux.die.net/man/1/curl) for a
-	  brief description of possible exit codes. 
+	  brief description of possible error codes. 
 	  
-	  The output string has the following format:
+	  The curl output string has the following format:
 
 	  redirects:9;response:999;dns:9.999;tcp:9.999;ssl:9.999;total:9.999
 
 	  The redirects in the output string are the number of HTTP redirects 
 	  followed by this script. The response is the ultimate HTTP response 
-	  code. If the probe does not complete, the HTTP response will be 000
-	  by convention. The remaining four values in the output string are 
-	  times (in secs) computed by curl:
+	  code. If the HTTP exchange does not complete, the HTTP response will 
+	  be 000 by convention. The remaining four values in the output string 
+	  are times (in secs) computed by curl:
 
 	  dns is the elapsed time up to and including the DNS lookup
 	    (curl time_namelookup variable)
@@ -138,15 +184,9 @@ display_help () {
 	  See the curl man page (curl --write-out option) for detailed 
 	  explanations of these timings.
 	  
-	  By definition, a probe succeeds if its exit code is 0. For our 
-	  purposes, a probe completely fails if its exit code is either 6 
-	  or 7. (Exit code 6 indicates a DNS lookup failure while code 7 
-	  means the host is unreachable on the network.) A probe that times
-	  out (exit code 28) is labeled as nonresponsive. All other exit codes 
-	  are regarded as indeterminate.
-	  
-	  The statusURL is the actual URL probed by this script. It is 
-	  computed on-the-fly from an HTTP endpoint location in metadata.
+	  The statusURL is the computed URL of the Shibboleth V2 Status 
+	  endpoint. It is computed on-the-fly from an HTTP endpoint 
+	  location in metadata.
 	  
 	  The Shibboleth version indicator (SHIBV) takes on one of three 
 	  values: SHIB2, SHIB3, or SHIB?. These strings indicate Shibboleth
@@ -165,16 +205,15 @@ display_help () {
 	
 	The script writes a number of output files if (and only if) the 
 	-d option is specified on the command line. The output files are 
-	written to the given OUT_DIR.
+	written to the given option argument OUT_DIR.
 
-	${NO_SAML2_HTTP_ENDPOINT_FILENAME}
+	${SHIB_IDP_NO_ENDPOINT_FILENAME}
 	
-	  A list of those IdPs in the input that do not expose a suitable 
-	  SAML2 HTTP endpoint location in metadata. A suitable endpoint 
-	  supports one of the following SAML2 HTTP bindings: HTTP-Redirect, 
-	  HTTP-POST, or HTTP-POST-SimpleSign. An IdP that supports SAML1 only 
-	  will necessarily appear on this list, and will therefore not be 
-	  probed.
+	  A list of those Shibboleth IdPs in the input that do not expose a 
+	  suitable HTTP endpoint location in metadata. A suitable endpoint 
+	  supports one of the following browser-facing HTTP bindings: SAML2 
+	  HTTP-Redirect, SAML2 HTTP-POST, or the proprietary Shibboleth SSO 
+	  protocol binding.
 	  
 	  A line in the output file has the following space-delimited fields:
 
@@ -186,70 +225,119 @@ display_help () {
 	  element in SAML metadata.
 
 	  The registrarID is the name of the registrar that registered the IdP
-	  metadata in the first place. By convention, a registrar ID is an
+	  metadata in the first place. By convention, a registrarID is an
 	  arbitrary URI, as given by the registrationAuthority XML attribute
 	  on the <mdrpi:RegistrationInfo> extension element in SAML metadata. 
 	  Since the latter element is optional in metadata, this field may be 
-	  blank in the log file (which is why it is always the last field on 
-	  any given output line).
+	  NULL in the log file.
 
-	${NOT_SHIB_FILENAME}
+	${NOT_SHIB_IDP_FILENAME}
 	
 	  A list of non-Shibboleth IdPs in the input, determined by inspecting 
-	  a suitable SAML2 HTTP endpoint location in metadata. Such IdPs are 
+	  a suitable SAML HTTP endpoint location in metadata. Such IdPs are 
 	  not probed by this script.
 	  
 	  A line in the output file has the following space-delimited fields:
 
-	  1) location: a SAML2 HTTP endpoint location
+	  1) location: an endpoint location in metadata
 	  2) entityID: the entityID of the IdP
 	  3) registrarID: the registrar ID
 
-	  The location field gives the HTTP endpoint location in metadata 
-	  used to identify the IdP. An IdP that ends up in this output file 
-	  was determined by the script to be a non-Shibboleth IdP.
+	  The location field corresponds to an HTTP endpoint in metadata. 
+	  The location is used to identify the IdP. An IdP that ends up in 
+	  this output file is determined by the script to NOT be a 
+	  Shibboleth IdP.
 	  
 	  The entityID and the registrarID fields are the same as in the 
 	  previous output file. 
 
-	${SHIB_LOG_FILENAME}
+	${SHIB_IDP_LOG_FILENAME}
 	
-	  A log of each probe. Each line records the result of the probe of 
-	  a single Shibboleth IdP. A line in the log file has the following 
-	  space-delimited fields:
+	  A complete list of the Shibboleth IdPs in the input, determined 
+	  by inspecting a suitable SAML HTTP endpoint location in metadata. 
+	  All such IdPs undergo an intial probe to determine if further 
+	  probing is warranted.
 
-	  1) code: a curl exit code
+	  A line in the output file has the following space-delimited fields:
+	  
+	  1) code: a curl error code
 	  2) output: a curl output string
-	  3) statusURL: the URL of the probed Status endpoint
+	  3) location: an endpoint location in metadata
+	  4) FLAG: an indicator of success or failure
+	  5) entityID: the entityID of the Shibboleth IdP
+	  6) registrarID: the registrar ID
+
+	  The code and output fields are the same as those printed to stdout.
+	  The FLAG field is an indicator of the success or failure of the
+	  initial probe. It takes on one of two values: PASS or FAIL.
+	  The remaining fields are the same as in the previous output file. 
+	  
+	${SHIB_IDP_VERSION_LOG_FILENAME}
+	
+	  All Shibboleth IdPs that successfully respond to the initial probe 
+	  recorded in the previous log file are further probed at the assumed 
+	  Status URL. The result of the second probe determines the software 
+	  version of the Shibboleth IdP.
+
+	  A line in the output file has the following space-delimited fields:
+	  
+	  1) code: a curl error code
+	  2) output: a curl output string
+	  3) statusURL: the URL of a Shibboleth V2 Status endpoint
 	  4) SHIBV: Shibboleth version indicator
-	  5) location: a SAML2 HTTP endpoint location
-	  6) entityID: the entityID of the Shibboleth IdP
-	  7) registrarID: the registrar ID
+	  5) entityID: the entityID of the Shibboleth IdP
+	  6) registrarID: the registrar ID
 
 	  The code, output, statusURL, and SHIBV fields are the same as those 
 	  printed to stdout.
 	  
-	  The location, entityID, and registrarID fields are the same as in the 
-	  previous output file. An IdP that ends up in this output file was
-	  determined by the script to be a Shibboleth IdP.
+	  The entityID and registrarID fields are the same as in the previous 
+	  output file.
 
-	${IDP_NAMES_FILENAME}
+	${SHIB_IDP_NAMES_FILENAME}
 	
-	  The names associated with every IdP referenced on the command line
-	  (whether or not it is a Shibboleth IdP). A line in the log file has 
-	  the following tab-delimited fields:
+	  The names associated with each IdP in the input, whether or not the
+	  IdP is a Shibboleth IdP. A line in the log file has the following 
+	  tab-delimited fields:
 
-	  1) entityID: the entityID of the IdP
+	  1) organizationName: the name of the organization that owns the IdP
 	  2) displayName: the display name of the IdP
-	  3) organizationName: the name of the organization that owns the IdP
+	  3) entityID: the entityID of the IdP
+	  4) registrarID: the registrar ID
 
 	  The displayName and the organizationName are the mdui:DisplayName
-	  and md:OrganizationName in metadata. The english language version
-	  (xml:lang="en") is used in each case. If there is no such element
-	  in metadata, the field is left blank.
+	  and md:OrganizationName in metadata, respectively. The english 
+	  language version (xml:lang="en") is used in each case. If there 
+	  is no such element in metadata, the value UNKNOWN is inserted in
+	  its place.
+
+	  The entityID and registrarID fields are the same as in the previous 
+	  output file.
+
+	${SHIB_IDP_CODES_FILENAME}
+	
+	  The codes associated with each Shibboleth IdP in the input. A line 
+	  in the log file has the following tab-delimited fields:
+
+	  1) errorCode: a curl error code
+	  2) responseCode: an HTTP response code
+	  3) entityID: the entityID of the IdP
+	  4) registrarID: the registrar ID
+
+	  The errorCode is the usual curl error code. The responseCode is the 
+	  HTTP response code from the IdP web server. If the probe does not 
+	  complete, the HTTP response will be 000 by convention.
+	  
+	  If the IdP fails the initial probe, the codes correspond to the
+	  initial probe at the endpoint location in metadata. If the IdP 
+	  successfully responds to the initial probe, the codes correspond 
+	  to the subsequent probe at the Status URL.
+	  
+	  Note: The data in this file is completely redundant. It is included 
+	  merely for convenience.
 
 	Examples: ${0##*/} -h
-	          ${0##*/} -t ${connect_timeout_default} -m ${max_time_default} \$id
+	          ${0##*/} -t ${CONNECT_TIMEOUT_DEFAULT} -m ${max_time_default} \$id
 	          cat \$id_file | ${0##*/} -v -t 4 -m 6
 	          ${0##*/} -q -f /path/to/md_file.xml \$id1 \$id2 \$id3
 
@@ -264,19 +352,49 @@ HELP_MSG
 script_bin=${0%/*}  # equivalent to dirname $0
 script_name=${0##*/}  # equivalent to basename $0
 
-connect_timeout_default=2
-max_time_default=4
+# determine the source lib directory
+if [ -z "$LIB_DIR" ]; then
+	echo "ERROR: $script_name requires env var LIB_DIR" >&2
+	exit 2
+fi
+if [ ! -d "$LIB_DIR" ]; then
+	echo "ERROR: $script_name: LIB_DIR does not exist: $LIB_DIR" >&2
+	exit 2
+fi
 
 # library filenames (always list command_paths first)
 LIB_FILENAMES="command_paths.sh
 compatible_mktemp.sh
-md_tools.sh"
+http_tools.sh
+md_tools.sh
+saml_tools.sh
+config_tools.sh"
+
+# source lib files
+for lib_filename in $LIB_FILENAMES; do
+	lib_file="$LIB_DIR/$lib_filename"
+	if [ ! -f "$lib_file" ]; then
+		echo "ERROR: $script_name: lib file does not exist: $lib_file" >&2
+		exit 2
+	fi
+	source "$lib_file"
+	status_code=$?
+	if [ $status_code -ne 0 ]; then
+		echo "ERROR: $script_name failed to source lib file ($status_code) $lib_file" >&2
+		exit 2
+	fi
+done
+
+# default config file
+config_file_default="${script_bin}/.config_shib_idp_probe.sh"
 
 # output filenames
-NO_SAML2_HTTP_ENDPOINT_FILENAME="idps-no-saml2-http-endpoint.txt"
-NOT_SHIB_FILENAME="idps-not-shib.txt"
-SHIB_LOG_FILENAME="idps-shib-log.txt"
-IDP_NAMES_FILENAME="idps-names-log.txt"
+SHIB_IDP_NO_ENDPOINT_FILENAME="idps-shib-no-endpoint.txt"
+NOT_SHIB_IDP_FILENAME="idps-not-shib.txt"
+SHIB_IDP_LOG_FILENAME="idps-shib-log.txt"
+SHIB_IDP_VERSION_LOG_FILENAME="idps-shib-version-log.txt"
+SHIB_IDP_NAMES_FILENAME="idps-shib-names-log.txt"
+SHIB_IDP_CODES_FILENAME="idps-shib-codes-log.txt"
 ERROR_LOG_FILENAME="error-log.txt"
 COMPATIBILITY_SCRIPT_FILENAME="compatibility.sh"
 
@@ -285,9 +403,9 @@ COMPATIBILITY_SCRIPT_FILENAME="compatibility.sh"
 #######################################################################
 
 help_mode=false; quiet_mode=false; verbose_mode=false
-md_query_mode=false; md_file_mode=false
-local_opts=; connect_timeout=; max_time=
-while getopts ":hqvt:m:u:f:d:" opt; do
+md_file_mode=false
+local_opts=
+while getopts ":hqvc:t:m:r:f:d:" opt; do
 	case $opt in
 		h)
 			help_mode=true
@@ -302,19 +420,19 @@ while getopts ":hqvt:m:u:f:d:" opt; do
 			verbose_mode=true
 			local_opts="$local_opts -$opt"
 			;;
+		c)
+			config_file="$OPTARG"
+			;;
 		t)
 			connect_timeout="$OPTARG"
 			;;
 		m)
 			max_time="$OPTARG"
 			;;
-		u)
-			md_query_mode=true
-			md_file_mode=false
-			mdq_base_url="$OPTARG"
+		r)
+			max_redirs="$OPTARG"
 			;;
 		f)
-			md_query_mode=false
 			md_file_mode=true
 			md_path="$OPTARG"
 			;;
@@ -337,14 +455,71 @@ if $help_mode; then
 	exit 0
 fi
 
-# determine the metadata source
-if $md_query_mode; then
-	if [ -z "$mdq_base_url" ]; then
-		echo "ERROR: $script_name: option -u requires an argument" >&2
+# redirect stdout and stderr to the bit bucket
+if $quiet_mode; then
+	exec 1>/dev/null
+	exec 2>/dev/null
+fi
+
+# determine the config file
+if [ -z "$config_file" ]; then
+	config_file="$config_file_default"
+else
+	if [ ! -f "$config_file" ]; then
+		echo "ERROR: $script_name: file does not exist: $config_file" >&2
 		exit 2
 	fi
-	$verbose_mode && printf "$script_name using base URL: %s\n" "$mdq_base_url"
-elif $md_file_mode; then
+fi
+
+# load config file
+load_config $local_opts "$config_file"
+status_code=$?
+if [ $status_code -ne 0 ]; then
+	echo "ERROR: $script_name failed to load $config_file" >&2
+	exit 2
+fi
+
+# validate config file
+validate_config $local_opts
+status_code=$?
+if [ $status_code -ne 0 ]; then
+	echo "ERROR: $script_name failed to verify $config_file" >&2
+	exit 2
+fi
+
+# check consistency of timeout options
+if [ -n "$max_time" -a -z "$connect_timeout" ]; then
+	echo "ERROR: $script_name: the -m option requires the presence of the -t option" >&2
+	exit 2
+fi
+
+# set default connect timeout if necessary
+if [ -z "$connect_timeout" ]; then
+	connect_timeout=$CONNECT_TIMEOUT_DEFAULT
+else
+	if [ "$connect_timeout" -le 0 ] ; then
+		echo "ERROR: $script_name: connect timeout ($connect_timeout) must be a positive integer" >&2
+		exit 2
+	fi
+fi
+
+# compute max time if necessary
+if [ -z "$max_time" ]; then
+	max_time=$(( connect_timeout + 2))
+else
+	if [ "$max_time" -le "$connect_timeout" ]; then
+		echo "ERROR: $script_name: max time ($max_time) must be greater than the connect timeout ($connect_timeout)" >&2
+		exit 2
+	fi
+fi
+
+# check maximum number of redirects
+if [ -z "$max_redirs" ]; then
+	max_redirs=$MAX_REDIRS_DEFAULT
+fi
+
+# determine the metadata source
+if $md_file_mode; then
 	if [ -z "$md_path" ]; then
 		echo "ERROR: $script_name: option -f requires an argument" >&2
 		exit 2
@@ -353,21 +528,13 @@ elif $md_file_mode; then
 		echo "ERROR: $script_name: file does not exist: $md_path" >&2
 		exit 2
 	fi
-	$verbose_mode && printf "$script_name using metadata file: %s\n" "$md_path"
-else
-	echo "ERROR: $script_name: one of options -u or -f required" >&2
-	exit 2
 fi
-
-# redirect stdout to the bit bucket (stderr below)
-$quiet_mode && exec 1>/dev/null
 
 # determine the output directory
 if [ -z "$OUT_DIR" ]; then
 	DO_NOT_PRINT_FILES=true
 	$verbose_mode && printf "$script_name not printing output files\n"
 	# redirect stderr to the bit bucket
-	$quiet_mode && exec 2>/dev/null
 else
 	DO_NOT_PRINT_FILES=false
 	# create the dir if necessary
@@ -376,99 +543,84 @@ else
 	else
 		$verbose_mode && printf "$script_name creating output dir: %s\n" "$OUT_DIR"
 		/bin/mkdir "$OUT_DIR"
-		exit_status=$?
-		if [ $exit_status -ne 0 ]; then
+		exit_code=$?
+		if [ $exit_code -ne 0 ]; then
 			echo "ERROR: $script_name failed to create dir: $OUT_DIR" >&2
-			exit $exit_status
+			exit $exit_code
 		fi
 	fi
 	# redirect stderr to a file
 	$quiet_mode && exec 2>"$ERROR_LOG_FILE"
 fi
 
-# check consistency of timeout options (both or neither are required)
-if [ -z "$connect_timeout" -a -z "$max_time" ]; then
-	connect_timeout=$connect_timeout_default
-	max_time=$max_time_default
-elif [ -n "$connect_timeout" -a -n "$max_time" ]; then
-	if [ ! "${connect_timeout}" -gt 0 ] ; then
-		echo "ERROR: $script_name: connect timeout must be a positive integer: ${connect_timeout}" >&2
-		exit 2
-	fi
-	if [ ! "${max_time}" -gt "${connect_timeout}" ]; then
-		echo "ERROR: $script_name: max time must be greater than the connect timeout: ${max_time}" >&2
-		exit 2
-	fi
-else
-	echo "ERROR: $script_name: both (or neither) options -t and -m are required" >&2
-	exit 2
-fi
-if $verbose_mode; then
-	printf "$script_name using connect timeout: %d secs\n" $connect_timeout
-	printf "$script_name using max time: %d secs\n" $max_time
-fi
-
 #####################################################################
 # Initialization
 #####################################################################
 
-# determine the source lib directory
-if [ -z "$LIB_DIR" ]; then
-	echo "ERROR: $script_name requires env var LIB_DIR" >&2
-	exit 2
-fi
-if [ ! -d "$LIB_DIR" ]; then
-	echo "ERROR: $script_name: directory does not exist: $LIB_DIR" >&2
-	exit 2
-fi
-$verbose_mode && printf "$script_name using source lib directory: %s\n" "$LIB_DIR"
+if $verbose_mode; then
+	printf "$script_name using source lib directory: %s\n" "$LIB_DIR"
+	for lib_filename in $LIB_FILENAMES; do
+		lib_file="$LIB_DIR/$lib_filename"
+		printf "$script_name sourcing lib file: %s\n" "$lib_file"
+	done
 
-# source lib files
-for lib_filename in $LIB_FILENAMES; do
-	lib_file="$LIB_DIR/$lib_filename"
-	if [ ! -f "$lib_file" ]; then
-		echo "ERROR: $script_name: file does not exist: $lib_file" >&2
-		exit 2
-	fi
-	$verbose_mode && printf "$script_name sourcing lib file: %s\n" "$lib_file"
-	source "$lib_file" >&2
-	exit_code=$?
-	if [ $exit_code -ne 0 ]; then
-		echo "ERROR: $script_name failed to source script $lib_file" >&2
-		exit $exit_code
-	fi
-done
+	printf "$script_name using connect timeout: %d secs\n" $connect_timeout
+	printf "$script_name using max time: %d secs\n" $max_time
+	printf "$script_name using max redirects: %d\n" $max_redirs
+fi
+
+# for downstream functions with the same options
+curl_opts="-t $connect_timeout"
+curl_opts="$curl_opts -m $max_time"
+curl_opts="$curl_opts -r $max_redirs"
+
+# for local curl processes
+local_curl_opts="--silent --insecure --tlsv1"
+local_curl_opts="$local_curl_opts --connect-timeout $connect_timeout"
+local_curl_opts="$local_curl_opts --max-time $max_time"
+local_curl_opts="$local_curl_opts --location --max-redirs $max_redirs"
 
 # determine temporary directory
-if [ -n "$TMPDIR" ] && [ -d "$TMPDIR" ]; then
+if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then
+	$verbose_mode && printf "$script_name using existing temporary dir: %s\n" "$TMP_DIR"
+	# use existing temporary directory (remove trailing slash)
+	tmp_dir="${TMP_DIR%%/}/probe_shib_idps_$$"
+elif [ -n "$TMPDIR" ] && [ -d "$TMPDIR" ]; then
+	$verbose_mode && printf "$script_name using system temporary dir: %s\n" "$TMPDIR"
 	# use system temporary directory (remove trailing slash)
-	TMP_DIR="${TMPDIR%%/}/shib-idp-probe"
-	$verbose_mode && printf "$script_name using temp dir: %s\n" "$TMP_DIR"
+	tmp_dir="${TMPDIR%%/}/probe_shib_idps_$$"
 else
 	# create temporary directory
-	tmp_dir="$( make_temp_file -d )"
-	if [ ! -d "$tmp_dir" ] ; then
+	new_dir="$( make_temp_file -d )"
+	if [ ! -d "$new_dir" ] ; then
 		printf "ERROR: $script_name unable to create temporary dir\n" >&2
 		exit 2
 	fi
-	# use temporary directory (remove trailing slash)
-	TMP_DIR="${tmp_dir%%/}/shib-idp-probe"
-	$verbose_mode && printf "$script_name creating temp dir: %s\n" "$TMP_DIR"
+	$verbose_mode && printf "$script_name using new temporary dir: %s\n" "$new_dir"
+	# use new temporary directory (remove trailing slash)
+	tmp_dir="${new_dir%%/}/probe_shib_idps_$$"
 fi
-if [ ! -d "$TMP_DIR" ]; then
-	/bin/mkdir "$TMP_DIR"
-	exit_status=$?
-	if [ $exit_status -ne 0 ]; then
-		echo "ERROR: $script_name failed to create dir: $TMP_DIR" >&2
-		exit $exit_status
-	fi
+
+# every run of this script gets its own subdir
+if [ -d "$tmp_dir" ]; then
+	echo "ERROR: $script_name: directory already exists: $tmp_dir" >&2
+	exit 2
+fi
+
+# create temporary directory if necessary
+$verbose_mode && printf "$script_name creating temporary subdir: %s\n" "$tmp_dir"
+/bin/mkdir "$tmp_dir"
+status_code=$?
+if [ $status_code -ne 0 ]; then
+	echo "ERROR: $script_name failed to create tmp dir ($status_code) $tmp_dir" >&2
+	exit 2
 fi
 
 # temp file  TODO: store each response separately?
-HTTP_RESPONSE_FILE="${TMP_DIR}/http_response.txt"
+HTTP_RESPONSE_FILE="${tmp_dir}/http_response.txt"
 
 # read the input into a temporary file
-IN_FILE="${TMP_DIR}/tmp_entityids_in_$$.txt"
+IN_FILE="${tmp_dir}/tmp_entityids_in_$$.txt"
 shift $(( OPTIND - 1 ))
 if [ "$#" -gt 0 ]; then
 	# read input from the command line
@@ -483,6 +635,10 @@ else
 fi
 $verbose_mode && printf "$script_name processing temp input file: %s\n" "$IN_FILE"
 
+binding_uris="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect
+urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST
+urn:mace:shibboleth:1.0:profiles:AuthnRequest"
+
 #####################################################################
 # Helper functions
 #####################################################################
@@ -491,52 +647,79 @@ init_out_files () {
 	$DO_NOT_PRINT_FILES && return
 	
 	# output files
-	NO_SAML2_HTTP_ENDPOINT_FILE="$OUT_DIR/$NO_SAML2_HTTP_ENDPOINT_FILENAME"
-	NOT_SHIB_FILE="$OUT_DIR/$NOT_SHIB_FILENAME"
-	SHIB_LOG_FILE="$OUT_DIR/$SHIB_LOG_FILENAME"
-	IDP_NAMES_FILE="$OUT_DIR/$IDP_NAMES_FILENAME"
+	SHIB_IDP_NO_ENDPOINT_FILE="$OUT_DIR/$SHIB_IDP_NO_ENDPOINT_FILENAME"
+	NOT_SHIB_IDP_FILE="$OUT_DIR/$NOT_SHIB_IDP_FILENAME"
+	SHIB_IDP_LOG_FILE="$OUT_DIR/$SHIB_IDP_LOG_FILENAME"
+	SHIB_IDP_VERSION_LOG_FILE="$OUT_DIR/$SHIB_IDP_VERSION_LOG_FILENAME"
+	SHIB_IDP_NAMES_FILE="$OUT_DIR/$SHIB_IDP_NAMES_FILENAME"
+	SHIB_IDP_CODES_FILE="$OUT_DIR/$SHIB_IDP_CODES_FILENAME"
 	ERROR_LOG_FILE="$OUT_DIR/$ERROR_LOG_FILENAME"
 	COMPATIBILITY_SCRIPT_FILE="$OUT_DIR/$COMPATIBILITY_SCRIPT_FILENAME"
 	
 	# clean up from last time if necessary
-	/bin/rm -f "$NO_SAML2_HTTP_ENDPOINT_FILE"
-	/bin/rm -f "$NOT_SHIB_FILE"
-	/bin/rm -f "$SHIB_LOG_FILE"
-	/bin/rm -f "$IDP_NAMES_FILE"
+	/bin/rm -f "$SHIB_IDP_NO_ENDPOINT_FILE"
+	/bin/rm -f "$NOT_SHIB_IDP_FILE"
+	/bin/rm -f "$SHIB_IDP_LOG_FILE"
+	/bin/rm -f "$SHIB_IDP_VERSION_LOG_FILE"
+	/bin/rm -f "$SHIB_IDP_NAMES_FILE"
+	/bin/rm -f "$SHIB_IDP_CODES_FILE"
 	/bin/rm -f "$ERROR_LOG_FILE"
 
+	# redirect stderr to a file
+	if $quiet_mode; then
+		$_TOUCH "$ERROR_LOG_FILE"
+		exec 2>"$ERROR_LOG_FILE"
+	fi
+
 	# output cross-script compatibility info
+	$verbose_mode && printf "$script_name writing compatibility file: %s\n" "$COMPATIBILITY_SCRIPT_FILE"
 	/bin/cat <<- COMPATIBILITY_SCRIPT > $COMPATIBILITY_SCRIPT_FILE
-	# exactly one of the following two global vars will be nonempty
+	# the following var may be nonempty
 	MD_PATH=$md_path
-	MDQ_BASE_URL=$mdq_base_url
+	
 	# output files
-	NO_SAML2_HTTP_ENDPOINT_FILE=$NO_SAML2_HTTP_ENDPOINT_FILE
-	NOT_SHIB_FILE=$NOT_SHIB_FILE
-	SHIB_LOG_FILE=$SHIB_LOG_FILE
-	IDP_NAMES_FILE=$IDP_NAMES_FILE
+	SHIB_IDP_NO_ENDPOINT_FILE=$SHIB_IDP_NO_ENDPOINT_FILE
+	NOT_SHIB_IDP_FILE=$NOT_SHIB_IDP_FILE
+	SHIB_IDP_LOG_FILE=$SHIB_IDP_LOG_FILE
+	SHIB_IDP_VERSION_LOG_FILE=$SHIB_IDP_VERSION_LOG_FILE
+	SHIB_IDP_NAMES_FILE=$SHIB_IDP_NAMES_FILE
+	SHIB_IDP_CODES_FILE=$SHIB_IDP_CODES_FILE
+	ERROR_LOG_FILE=$ERROR_LOG_FILE
+	
 	# temporary output directory
-	TMP_DIR="$TMP_DIR"
+	tmp_dir="$tmp_dir"
 COMPATIBILITY_SCRIPT
 }
 
 print_idp_names_logfile () {
 	$DO_NOT_PRINT_FILES && return
+	
+	local orgName="$1"
+	local displayName="$2"
+	local entityID="$3"
+	local registrarID="$4"
+
+	printf "%s\t%s\t%s\t%s\n" "$orgName" "$displayName" "$entityID" "$registrarID" >> "$SHIB_IDP_NAMES_FILE"
+}
+
+print_idp_codes_logfile () {
+	$DO_NOT_PRINT_FILES && return
 
 	local statusCode=$1
 	local responseCode=$2
-	local names=$3
+	local entityID=$3
+	local registrarID=$4
 
-	printf "%s\t%s\t%s\n" "$statusCode" "$responseCode" "$names" >> "$IDP_NAMES_FILE"
+	printf "%s\t%s\t%s\t%s\n" "$statusCode" "$responseCode" "$entityID" "$registrarID" >> "$SHIB_IDP_CODES_FILE"
 }
 
-print_no_saml2_http_endpoint_logfile () {
+print_no_http_endpoint_logfile () {
 	$DO_NOT_PRINT_FILES && return
 
 	local entityID=$1
 	local registrarID=$2
 	
-	printf "%s %s\n" "$entityID" "$registrarID" >> "$NO_SAML2_HTTP_ENDPOINT_FILE"
+	printf "%s %s\n" "$entityID" "$registrarID" >> "$SHIB_IDP_NO_ENDPOINT_FILE"
 }
 
 print_not_shib_logfile () {
@@ -546,16 +729,35 @@ print_not_shib_logfile () {
 	local entityID=$2
 	local registrarID=$3
 
-	printf "%s %s %s\n" "$location" "$entityID" "$registrarID" >> "$NOT_SHIB_FILE"
+	printf "%s %s %s\n" "$location" "$entityID" "$registrarID" >> "$NOT_SHIB_IDP_FILE"
 }
 
 print_logfile () {
 	$DO_NOT_PRINT_FILES && return
 
-	local logfile=$1
+	local error_code="$1"
+	local output_string="$2"
+	local location="$3"
+	local binding="$4"
+	local entityID="$5"
+	local registrarID="$6"
 
-	printf "%s %s %s %s " "$status_code" "$output" "$statusURL" "$shibVersion" >> "$logfile"
-	printf "%s %s %s\n" "$location" "$entityID" "$registrarID" >> "$logfile"
+	printf "%s %s %s " "$error_code" "$output_string" "$location" >> "$SHIB_IDP_LOG_FILE"
+	printf "%s %s %s\n" "$binding" "$entityID" "$registrarID" >> "$SHIB_IDP_LOG_FILE"
+}
+
+print_version_logfile () {
+	$DO_NOT_PRINT_FILES && return
+
+	local error_code="$1"
+	local output_string="$2"
+	local statusURL="$3"
+	local shibVersion="$4"
+	local entityID="$5"
+	local registrarID="$6"
+
+	printf "%s %s %s " "$error_code" "$output_string" "$statusURL" >> "$SHIB_IDP_VERSION_LOG_FILE"
+	printf "%s %s %s\n" "$shibVersion" "$entityID" "$registrarID" >> "$SHIB_IDP_VERSION_LOG_FILE"
 }
 
 #####################################################################
@@ -569,12 +771,6 @@ if $verbose_mode; then
 	printf "$script_name processing %d entityIDs\n" $num_entityIDs
 fi
 
-# compute curl command-line options
-curl_opts="--connect-timeout ${connect_timeout} --max-time ${max_time}"
-curl_opts="${curl_opts} --insecure --tlsv1"
-curl_opts="${curl_opts} --location --max-redirs 7"
-$verbose_mode && printf "$script_name using curl opts: %s\n" "$curl_opts"
-
 # iterate over all entityIDs in the file
 /bin/cat $IN_FILE | while read entityID; do
 	
@@ -582,28 +778,18 @@ $verbose_mode && printf "$script_name using curl opts: %s\n" "$curl_opts"
 	if $md_file_mode; then
 		entityDescriptor=$( getEntityFromFile -f "$md_path" $entityID )
 	else
-		entityDescriptor=$( getEntityFromServer -T "$TMP_DIR" -u "$mdq_base_url" $entityID )
+		entityDescriptor=$( getEntityFromServer -T "$tmp_dir" -u "$MDQ_BASE_URL" $entityID )
 	fi
-	return_code=$?
-	if [ "$return_code" -ne 0 ]; then
+	exit_code=$?
+	if [ "$exit_code" -ne 0 ]; then
 		echo "ERROR: $script_name: unable to obtain metadata for entityID: $entityID" >&2
-		[ "$return_code" -gt 1 ] && exit 1
+		[ "$exit_code" -gt 1 ] && exit 1
 		continue
 	fi
 	
 	# short-circuit the while-loop if this is not an IdP
 	if ! echo "$entityDescriptor" | $_GREP -Fq 'IDPSSODescriptor '; then
 		echo "WARNING: $script_name: entity is not an IdP: $entityID" >&2
-		continue
-	fi
-	
-	# extract the IdP names and print them to a file
-	names=$( echo "$entityDescriptor" \
-		| /usr/bin/xsltproc $LIB_DIR/extract_IdP_names.xsl -
-	)
-	exit_code=$?
-	if [ "$exit_code" -ne 0 ]; then
-		echo "ERROR: $script_name: unable to extract IdP names for entityID: $entityID" >&2
 		continue
 	fi
 	
@@ -618,82 +804,123 @@ $verbose_mode && printf "$script_name using curl opts: %s\n" "$curl_opts"
 		registrarID=NULL
 	fi
 	
-	# extract a valid SAML2 HTTP endpoint location from the entity descriptor
-	for binding in Redirect POST POST-SimpleSign; do
-		location=$( echo "$entityDescriptor" \
-			| $_GREP -E '<(md:)?SingleSignOnService ' \
-			| $_GREP -F -m 1 ' Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-'$binding'"' \
-			| $_SED -e 's/^.* Location="\([^"]*\)".*$/\1/'
+	# compute all SSO endpoints
+	endpoints=$( echo "$entityDescriptor" \
+		| $_GREP -E '<(md:)?SingleSignOnService '
+	)
+
+	# choose an endpoint to probe
+	for binding_uri in $binding_uris; do
+		endpoint=$( echo "$endpoints" \
+			| $_GREP -F -m 1 ' Binding="'$binding_uri'"'
 		)
-		# terminate the for-loop if a valid endpoint location was found
-		if [ -n "$location" ]; then
-			response_code=$( /usr/bin/curl --silent \
-				--connect-timeout 2 --max-time 4 \
-				--insecure --tlsv1 \
-				--location --max-redirs 7 \
-				--user-agent "${user_agent_string}" \
-				--output /dev/null \
-				--write-out '%{http_code}' \
-				"$location"
-			)
-			status_code=$?
-			if [ "$status_code" -eq 0 ] && [ "$response_code" -eq 404 ]; then
-				echo "ERROR: $script_name: unable to resolve endpoint location: $location" >&2
-				location=
-				continue
-			fi
-			break
-		fi
+		[ -n "$endpoint" ] && break
 	done
 	
-	# if there is no SAML2 HTTP endpoint location, short-circuit the while-loop
-	if [ -z "$location" ]; then
-		print_no_saml2_http_endpoint_logfile "$entityID" "$registrarID"
-		echo "INFO: $script_name: IdP has no valid SAML2 HTTP endpoint location: $entityID"
+	# if there is no endpoint, short-circuit the while-loop
+	if [ -z "$endpoint" ]; then
+		print_no_http_endpoint_logfile "$entityID" "$registrarID"
+		echo "WARNING: $script_name: IdP has no HTTP endpoint: $entityID" >&2
 		continue
 	fi
 	
-	# if the endpoint location indicates non-Shibboleth, short-circuit the while-loop
-	if [[ "$location" != */$binding/SSO ]]; then
+	# print names
+	names=$( echo "$entityDescriptor" \
+		| /usr/bin/xsltproc $LIB_DIR/extract_IdP_names.xsl -
+	)
+	exit_code=$?
+	if [ "$exit_code" -eq 0 ]; then
+		displayName=$( echo "$names" | $_CUT -f2 )
+		orgName=$( echo "$names" | $_CUT -f3 )
+	else
+		echo "WARNING: $script_name: unable to extract IdP names for entityID: $entityID" >&2
+		displayName=UNKNOWN; orgName=UNKNOWN
+	fi
+	print_idp_names_logfile "$orgName" "$displayName" "$entityID" "$registrarID"
+	
+	# compute the endpoint location and binding
+	location=$( echo "$endpoint" \
+		| $_SED -e 's/^.* Location="\([^"]*\)".*$/\1/'
+	)
+	binding=$( echo "$endpoint" \
+		| $_SED -e 's/^.* Binding="\([^"]*\)".*$/\1/'
+	)
+
+	# if the endpoint location does not indicate Shibboleth, short-circuit the while-loop
+	if ! echo "$location" | $_GREP -Eq '/profile/.*(Redirect|POST|Shibboleth)/SSO$'; then
+	
 		print_not_shib_logfile "$location" "$entityID" "$registrarID"
 		echo "INFO: $script_name: entity is not a Shibboleth IdP: $entityID"
 		continue
 	fi
-	
-	# compute the Status URL for a typical Shibboleth V2 IdP
-	statusURL=$( echo "$location" \
-		| $_SED -e 's/'$binding'\/SSO$//' -e 's/SAML2\/$//' -e 's/Shibboleth\/$//' -e 's/\/$/\/Status/'
+
+	# probe the endpoint
+	output=$( probe_saml_idp_endpoint $curl_opts \
+		-T "$tmp_dir" \
+		$location $binding SingleSignOnService
 	)
-	
+	exit_code=$?
+	if [ "$exit_code" -ne 0 ]; then
+		echo "ERROR: $script_name: probe_saml_idp_endpoint failed ($exit_code)" >&2
+		exit 3
+	fi
+		
+	curl_error_code=$( echo "$output" | $_CUT -f1 -d" " )
+	curl_output=$( echo "$output" | $_CUT -f2 -d" " )
+
+	if echo "$output" | $_GREP -Eq ';response:(000|404|302);'; then
+
+		# output results
+		http_response_code=$( echo "$curl_output" | $_SED -e 's/^.*;response:\([^;]*\).*$/\1/' )
+		print_idp_codes_logfile "$curl_error_code" "$http_response_code" "$entityID" "$registrarID"
+		print_logfile $curl_error_code $curl_output $location FAIL $entityID $registrarID
+		
+		# print interactive output (to stderr)
+		echo "WARNING: $script_name: initial endpoint probe failed for IdP: $entityID" >&2
+		printf "%s %s %s %s\n" "$curl_error_code" "$curl_output" "$location" FAIL >&2
+		continue
+	else
+		# output results
+		print_logfile $curl_error_code $curl_output $location PASS $entityID $registrarID
+	fi
+
+	# compute the Status URL of a typical Shibboleth V2 IdP
+	#statusURL=$( echo "$location" \
+	#	| $_SED -e 's/'$binding'\/SSO$//' -e 's/SAML2\/$//' -e 's/Shibboleth\/$//' -e 's/\/$/\/Status/'
+	#)
+	statusURL=$( echo "$location" \
+		| $_SED -e 's/^\(.*\/profile\)\/.*$/\1\/Status/'
+	)
+
 	# request the Status URL
-	output=$( /usr/bin/curl --silent $curl_opts \
-		--user-agent "${user_agent_string}" \
+	curl_output=$( /usr/bin/curl $local_curl_opts \
+		--user-agent "$user_agent_string" \
 		--output "$HTTP_RESPONSE_FILE" \
 		--write-out 'redirects:%{num_redirects};response:%{http_code};dns:%{time_namelookup};tcp:%{time_connect};ssl:%{time_appconnect};total:%{time_total}' \
 		"$statusURL"
 	)
-	status_code=$?
-	
-	response_code=$( echo "$output" | $_SED -e 's/^.*;response:\([^;]*\).*$/\1/' )
-	print_idp_names_logfile "$status_code" "$response_code" "$names"
+	curl_error_code=$?
+	http_response_code=$( echo "$curl_output" | $_SED -e 's/^.*;response:\([^;]*\).*$/\1/' )
 
 	# If the response code is 200 and the response is "ok", then the IdP is a 
 	# a Shibboleth V2 IdP. Otherwise, if the response code is 404, then the 
 	# IdP is probably a Shibboleth V3 IdP. All other results are indeterminate.
-	if [[ "$response_code" == 200 ]]; then
+	shibVersion=SHIB?  # default
+	if [[ "$http_response_code" == 200 ]]; then
 		if /bin/cat "$HTTP_RESPONSE_FILE" | /usr/bin/head -n 1 | $_GREP -q '^ok'; then
 			shibVersion=SHIB2
-		else
-			shibVersion=SHIB?
 		fi
-	elif [[ "$response_code" == 404 ]]; then
+	elif [[ "$http_response_code" == 404 ]]; then
 		shibVersion=SHIB3
-	else
-		shibVersion=SHIB?
 	fi
+
+	# output results
+	print_idp_codes_logfile "$curl_error_code" "$http_response_code" "$entityID" "$registrarID"
+	print_version_logfile $curl_error_code $curl_output $statusURL $shibVersion $entityID $registrarID
+
+	# print interactive output
+	printf "%s %s %s %s\n" "$curl_error_code" "$curl_output" "$statusURL" "$shibVersion"
 	
-	printf "%s %s %s %s\n" "$status_code" "$output" "$statusURL" "$shibVersion"
-	print_logfile "$SHIB_LOG_FILE"
 done
 
 exit 0
