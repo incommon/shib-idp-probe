@@ -72,13 +72,13 @@ Given a list of entityIDs and a metadata source, bash script ``probe_shib_idps.s
 
 ```Shell
 # The base URL of a Metadata Query Server
-$ MDQ_BASE_URL=http://mdq-beta.incommon.org/global
+$ export MDQ_BASE_URL=http://mdq-beta.incommon.org/global
 
 # The entityID of a Shibboleth IdP
 $ id=urn:mace:incommon:internet2.edu
 
 # Using metadata from the MDQ server, probe the Shibboleth IdP
-$ $BIN_DIR/probe_shib_idps.sh -u $MDQ_BASE_URL $id
+$ $BIN_DIR/probe_shib_idps.sh $id
 0 redirects:0;response:404;dns:0.530;tcp:0.563;ssl:0.726;total:0.753 https://origin.internet2.edu/idp/profile/Status SHIB3
 ```
 
