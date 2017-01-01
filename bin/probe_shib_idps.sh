@@ -210,10 +210,10 @@ display_help () {
 	${SHIB_IDP_NO_ENDPOINT_FILENAME}
 	
 	  A list of those Shibboleth IdPs in the input that do not expose a 
-	  suitable HTTP endpoint location in metadata. A suitable endpoint 
+	  suitable browser-facing endpoint in metadata. A suitable endpoint 
 	  supports one of the following browser-facing HTTP bindings: SAML2 
 	  HTTP-Redirect, SAML2 HTTP-POST, or the proprietary Shibboleth SSO 
-	  protocol binding.
+	  protocol binding for SAML1.
 	  
 	  A line in the output file has the following space-delimited fields:
 
@@ -476,14 +476,6 @@ load_config $local_opts "$config_file"
 status_code=$?
 if [ $status_code -ne 0 ]; then
 	echo "ERROR: $script_name failed to load $config_file" >&2
-	exit 2
-fi
-
-# validate config file
-validate_config $local_opts
-status_code=$?
-if [ $status_code -ne 0 ]; then
-	echo "ERROR: $script_name failed to verify $config_file" >&2
 	exit 2
 fi
 
