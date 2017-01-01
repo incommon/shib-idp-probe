@@ -806,10 +806,14 @@ fi
 	
 	# compute all SSO endpoints
 	endpoints=$( echo "$entityDescriptor" \
-		| $_GREP -E '<(md:)?SingleSignOnService '
+		| $_GREP -E '<([^:]+:)?SingleSignOnService '
 	)
+	if [ -z "$endpoints" ]; then
+		echo "ERROR: $script_name: IdP has no SSO endpoints: $entityID" >&2
+		continue
+	fi
 
-	# choose an endpoint to probe
+	# choose a browser-facing endpoint to probe
 	for binding_uri in $binding_uris; do
 		endpoint=$( echo "$endpoints" \
 			| $_GREP -F -m 1 ' Binding="'$binding_uri'"'
@@ -820,7 +824,7 @@ fi
 	# if there is no endpoint, short-circuit the while-loop
 	if [ -z "$endpoint" ]; then
 		print_no_http_endpoint_logfile "$entityID" "$registrarID"
-		echo "WARNING: $script_name: IdP has no HTTP endpoint: $entityID" >&2
+		echo "WARNING: $script_name: IdP has no browser-facing endpoint: $entityID" >&2
 		continue
 	fi
 	
