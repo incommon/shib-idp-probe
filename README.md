@@ -30,9 +30,11 @@ $ ls -1 $LIB_DIR
 command_paths.sh
 compatible_date.sh
 compatible_mktemp.sh
+config_tools.sh
 extract_entity.xsl
 http_tools.sh
 md_tools.sh
+saml_tools.sh
 ```
 
 Next download the Shibboleth IdP Probe project source, change directory to the source directory, and install the source on top of the previous installation:
@@ -54,12 +56,14 @@ $ ls -1 $LIB_DIR
 command_paths.sh
 compatible_date.sh
 compatible_mktemp.sh
+config_tools.sh
 extract_IdP_entityIDs.xsl
 extract_IdP_names.xsl
 extract_InCommon_IdP_entityIDs.xsl
 extract_entity.xsl
 http_tools.sh
 md_tools.sh
+saml_tools.sh
 ```
 
 ## Overview
