@@ -16,7 +16,7 @@
 # limitations under the License.
 #######################################################################
 
-script_version="2.0"
+script_version="2.1"
 user_agent_string="Shibboleth IdP Probe ${script_version}"
 
 #######################################################################
@@ -42,18 +42,18 @@ display_help () {
 	
 	The script iterates over all input identifiers. For each identifier, 
 	entity metadata is checked to make sure it contains an IdP role. 
-	If so, an SSO endpoint is chosen. (The script chooses either a SAML2 
-	HTTP-Redirect, SAML2 HTTP-POST, or proprietary Shibboleth SSO 
-	endpoint, in that order.) Using the chosen endpoint, the script 
+	If so, an SSO endpoint is chosen, either a SAML2 HTTP-Redirect
+	endpoint, a SAML2 HTTP-POST endpoint, or the proprietary Shibboleth 
+	SSO endpoint, in that order. Using the chosen endpoint, the script 
 	determines if the IdP is a Shibboleth IdP. If so, the endpoint is 
 	probed for liveness. If this initial probe fails, we conclude that 
 	the IdP is running an unknown version of the Shibboleth IdP software. 
 	No further processing is performed.
 
 	If the initial probe indicates the endpoint is live, probe the 
-	well-known Shibboleth IdP V2 Status URL. If the HTTP response code 
-	is 200 and the response body starts with "ok", then we know the IdP 
-	is a V2 IdP. If, OTOH, the response code is 404, it is likely the 
+	well-known Shibboleth IdP V2 Status endpoint. If the HTTP response 
+	code is 200 and the response body starts with "ok", then we know the 
+	IdP is a V2 IdP. If, OTOH, the response code is 404, it is likely the 
 	IdP is a V3 IdP (since V3 has no such Status endpoint). In all other 
 	cases, the result is inconclusive and we conclude the IdP is running 
 	an unknown Shibboleth version.
@@ -74,7 +74,7 @@ display_help () {
 
 	The argument of the -t option is the TCP connect time, that is, 
 	the time (in secs) allotted to obtain a TCP connection. The
-	default connect time is specified in the config file.
+	default connect time is specified in a config file.
 	
 	Note that the TCP connect time includes the time it takes to  
 	perform a DNS name lookup. Since the latter is unconstrained, 
@@ -86,11 +86,11 @@ display_help () {
 	allotted to each probe. A reasonable value is a few seconds
 	beyond the TCP connect time. Any value less than the TCP connect
 	time causes the script to immediately fail. The default value of
-	this option is specified in the config file.
+	this option is specified in a config file.
 	
 	For best results, the script follows redirects. The argument of
 	the -r option is the maximum number of redirects followed. The
-	default value of this option is specified in the config file.
+	default value of this option is specified in a config file.
 	
 	Option -f specifies a file argument (MD_PATH), the absolute path 
 	to a local SAML metadata file. The script searches this file for a 
@@ -98,7 +98,7 @@ display_help () {
 	If the -f option is omitted, the script requests metadata just-
 	in-time from a metadata query server (i.e., a server that conforms
 	to the Metadata Query Protocol). The base URL of the metadata
-	query server is specified in the config file.
+	query server is specified in a config file.
 	
 	CONFIGURATION
 	
@@ -107,9 +107,9 @@ display_help () {
 	
 	  $config_file_default
 	
-	A custom config file is loaded instead if the -c option is
-	included on the command line. In either case, the following 
-	parameters are initialized in the config file:
+	A custom config file is loaded if the -c option is included on 
+	the command line. In either case, the following parameters are 
+	initialized in the config file:
 	
 	  MDQ_BASE_URL
 	  CONNECT_TIMEOUT_DEFAULT
@@ -127,17 +127,17 @@ display_help () {
 	script uses to request entity metadata just-in-time.
 	
 	The three SAML2_SP parameters define a SAML2 SP, that is, an SP
-	with one or more SAML2 browser-facing endpoints in metadata. The 
+	with one or more browser-facing SAML2 endpoints in metadata. The 
 	SAML AuthnRequest transmitted to the IdP contains the values of 
 	these parameters. Note: An IdP reacts differently to requests 
 	from different SPs. Changing the values of these parameters will
-	likely produce different probe results.
+	likely produce different results.
 	
 	Similarly, the three SAML1_SP parameters define a SAML1 SP, that
-	is, an SP with a SAML1 browser-facing endpoint in metadata. 
-	(Since any given SP may support both SAML2 and SAML1, the
+	is, an SP with a browser-facing SAML1 endpoint in metadata. 
+	Note: Since any given SP may support both SAML2 and SAML1, the
 	SAML1_SP_ENTITY_ID parameter may be identical to the
-	SAML2_SP_ENTITY_ID parameter.)
+	SAML2_SP_ENTITY_ID parameter.
 	
 	LIBRARY
 	
@@ -156,7 +156,7 @@ display_help () {
 
 	  1) code: a curl error code
 	  2) output: a curl output string
-	  3) statusURL: the URL of a Shibboleth V2 Status endpoint
+	  3) statusURL: the URL of a Shibboleth IdP V2 Status endpoint
 	  4) SHIBV: Shibboleth version indicator
 
 	  See the curl man page (http://linux.die.net/man/1/curl) for a
@@ -185,7 +185,7 @@ display_help () {
 	  explanations of these timings.
 	  
 	  The statusURL is the computed URL of the Shibboleth V2 Status 
-	  endpoint. It is computed on-the-fly from an HTTP endpoint 
+	  endpoint. It is computed on-the-fly from a browser-facing endpoint 
 	  location in metadata.
 	  
 	  The Shibboleth version indicator (SHIBV) takes on one of three 
@@ -193,8 +193,8 @@ display_help () {
 	  IdP V2, Shibboleth IdP V3, or an unknown version of the Shibboleth
 	  IdP software, respectively.
 	  
-	  Note: This script detects Shibboleth IdP V2 deployments with high
-	  probability, that is, there is little or no chance of a false
+	  Note: This script detects Shibboleth IdP V2 deployments with very
+	  high probability, that is, there is little or no chance of a false
 	  positive. However, some V2 deployments may evade this script (for
 	  various reasons) and thus be reported as "SHIB?". Similarly, the
 	  script detects Shibboleth IdP V3 deployments with high probability,
@@ -205,21 +205,25 @@ display_help () {
 	
 	The script writes a number of output files if (and only if) the 
 	-d option is specified on the command line. The output files are 
-	written to the given option argument OUT_DIR.
+	written to the directory specified by option argument OUT_DIR.
 
-	${SHIB_IDP_NO_ENDPOINT_FILENAME}
+	${NOT_SHIB_IDP_FILENAME}
 	
-	  A list of those Shibboleth IdPs in the input that do not expose a 
-	  suitable browser-facing endpoint in metadata. A suitable endpoint 
-	  supports one of the following browser-facing HTTP bindings: SAML2 
-	  HTTP-Redirect, SAML2 HTTP-POST, or the proprietary Shibboleth SSO 
-	  protocol binding for SAML1.
+	  A list of non-Shibboleth IdPs in the input, determined by inspecting 
+	  a browser-facing SAML endpoint location in metadata. Such IdPs are 
+	  not probed by this script.
 	  
 	  A line in the output file has the following space-delimited fields:
 
-	  1) entityID: the entityID of the IdP
-	  2) registrarID: the registrar ID
+	  1) location: an endpoint location in metadata
+	  2) entityID: the entityID of the IdP
+	  3) registrarID: the registrar ID
 
+	  The location field corresponds to an HTTP endpoint in metadata. 
+	  The location is used to identify the IdP software. An IdP that 
+	  ends up in this output file is determined by the script to NOT 
+	  be a Shibboleth IdP.
+	  
 	  The entityID is the name of the IdP. An entityID is an arbitrary URI, 
 	  as given by the entityID XML attribute on the <md:EntityDescriptor> 
 	  element in SAML metadata.
@@ -231,30 +235,10 @@ display_help () {
 	  Since the latter element is optional in metadata, this field may be 
 	  NULL in the log file.
 
-	${NOT_SHIB_IDP_FILENAME}
-	
-	  A list of non-Shibboleth IdPs in the input, determined by inspecting 
-	  a suitable SAML HTTP endpoint location in metadata. Such IdPs are 
-	  not probed by this script.
-	  
-	  A line in the output file has the following space-delimited fields:
-
-	  1) location: an endpoint location in metadata
-	  2) entityID: the entityID of the IdP
-	  3) registrarID: the registrar ID
-
-	  The location field corresponds to an HTTP endpoint in metadata. 
-	  The location is used to identify the IdP. An IdP that ends up in 
-	  this output file is determined by the script to NOT be a 
-	  Shibboleth IdP.
-	  
-	  The entityID and the registrarID fields are the same as in the 
-	  previous output file. 
-
 	${SHIB_IDP_LOG_FILENAME}
 	
 	  A complete list of the Shibboleth IdPs in the input, determined 
-	  by inspecting a suitable SAML HTTP endpoint location in metadata. 
+	  by inspecting a browser-facing SAML endpoint location in metadata. 
 	  All such IdPs undergo an intial probe to determine if further 
 	  probing is warranted.
 
@@ -263,78 +247,112 @@ display_help () {
 	  1) code: a curl error code
 	  2) output: a curl output string
 	  3) location: an endpoint location in metadata
-	  4) FLAG: an indicator of success or failure
-	  5) entityID: the entityID of the Shibboleth IdP
-	  6) registrarID: the registrar ID
+	  4) entityID: the entityID of the Shibboleth IdP
+	  5) registrarID: the registrar ID
 
 	  The code and output fields are the same as those printed to stdout.
-	  The FLAG field is an indicator of the success or failure of the
-	  initial probe. It takes on one of two values: PASS or FAIL.
 	  The remaining fields are the same as in the previous output file. 
 	  
-	${SHIB_IDP_VERSION_LOG_FILENAME}
+	${SHIB_IDP_STATUS_LOG_FILENAME}
 	
 	  All Shibboleth IdPs that successfully respond to the initial probe 
 	  recorded in the previous log file are further probed at the assumed 
-	  Status URL. The result of the second probe determines the software 
+	  Status URL. The result of this second probe determines the software 
 	  version of the Shibboleth IdP.
 
 	  A line in the output file has the following space-delimited fields:
 	  
 	  1) code: a curl error code
 	  2) output: a curl output string
-	  3) statusURL: the URL of a Shibboleth V2 Status endpoint
-	  4) SHIBV: Shibboleth version indicator
-	  5) entityID: the entityID of the Shibboleth IdP
-	  6) registrarID: the registrar ID
+	  3) statusURL: the URL of a Shibboleth IdP V2 Status endpoint
+	  4) entityID: the entityID of the Shibboleth IdP
+	  5) registrarID: the registrar ID
 
-	  The code, output, statusURL, and SHIBV fields are the same as those 
+	  The code, output, and statusURL fields are the same as those 
 	  printed to stdout.
 	  
 	  The entityID and registrarID fields are the same as in the previous 
 	  output file.
 
-	${SHIB_IDP_NAMES_FILENAME}
+	${SHIB_IDP_V3_LIST_FILENAME}
 	
-	  The names associated with each IdP in the input, whether or not the
-	  IdP is a Shibboleth IdP. A line in the log file has the following 
-	  tab-delimited fields:
+	  A list of all IdPs running the Shibboleth IdP V3 software.
 
-	  1) organizationName: the name of the organization that owns the IdP
-	  2) displayName: the display name of the IdP
-	  3) entityID: the entityID of the IdP
-	  4) registrarID: the registrar ID
-
-	  The displayName and the organizationName are the mdui:DisplayName
-	  and md:OrganizationName in metadata, respectively. The english 
-	  language version (xml:lang="en") is used in each case. If there 
-	  is no such element in metadata, the value UNKNOWN is inserted in
-	  its place.
-
-	  The entityID and registrarID fields are the same as in the previous 
-	  output file.
-
-	${SHIB_IDP_CODES_FILENAME}
-	
-	  The codes associated with each Shibboleth IdP in the input. A line 
-	  in the log file has the following tab-delimited fields:
-
+	  A line in the output file has the following tab-delimited fields:
+	  
 	  1) errorCode: a curl error code
 	  2) responseCode: an HTTP response code
-	  3) entityID: the entityID of the IdP
-	  4) registrarID: the registrar ID
+	  3) statusURL: the URL of a Shibboleth IdP V2 Status endpoint
+	  4) entityID: the entityID of the Shibboleth IdP
+	  5) displayName: the IdP DisplayName in metadata
+	  6) orgName: the OrganizationName in metadata
+	  7) registrarID: the registrar ID
 
-	  The errorCode is the usual curl error code. The responseCode is the 
-	  HTTP response code from the IdP web server. If the probe does not 
-	  complete, the HTTP response will be 000 by convention.
+	  The errorCode is a curl error code as before. The responseCode is
+	  the HTTP response code received by probing the statusURL. In this
+	  case, the errorCode and responseCode are 0 and 404, respectively.
+	  This is how we know the IdP is running the Shibboleth IdP V3 
+	  software.
 	  
-	  If the IdP fails the initial probe, the codes correspond to the
-	  initial probe at the endpoint location in metadata. If the IdP 
-	  successfully responds to the initial probe, the codes correspond 
-	  to the subsequent probe at the Status URL.
+	  The entityID, displayName, orgName, and registrarID fields are taken
+	  directly from metadata. Consumers of this file use this metadata for
+	  reporting purposes.
+
+	${SHIB_IDP_V2_LIST_FILENAME}
+	
+	  A list of all IdPs running the Shibboleth IdP V2 software.
+
+	  A line in the output file has the following tab-delimited fields:
 	  
-	  Note: The data in this file is completely redundant. It is included 
-	  merely for convenience.
+	  1) errorCode: a curl error code
+	  2) responseCode: an HTTP response code
+	  3) statusURL: the URL of a Shibboleth IdP V2 Status endpoint
+	  4) entityID: the entityID of the Shibboleth IdP
+	  5) displayName: the IdP DisplayName in metadata
+	  6) orgName: the OrganizationName in metadata
+	  7) registrarID: the registrar ID
+
+	  The errorCode and the responseCode are the same as in the previous
+	  output file. In this case, however, the errorCode and responseCode 
+	  are 0 and 200, respectively. Since the IdP responded with "ok" 
+	  (which is not recorded in the output file), we know the IdP is 
+	  running the Shibboleth IdP V2 software.
+	  
+	  The entityID, displayName, orgName, and registrarID fields are the
+	  same as in the previous output file.
+
+	${SHIB_IDP_V_UNKNOWN_LIST_FILENAME}
+	
+	  A list of all IdPs running an unknown version of the Shibboleth 
+	  IdP software.
+
+	  A line in the output file has the following tab-delimited fields:
+	  
+	  1) errorCode: a curl error code
+	  2) responseCode: an HTTP response code
+	  3) lastURL: the last URL probed by the script
+	  4) entityID: the entityID of the Shibboleth IdP
+	  5) displayName: the IdP DisplayName in metadata
+	  6) orgName: the OrganizationName in metadata
+	  7) registrarID: the registrar ID
+
+	  The errorCode and the responseCode are the same as in the previous
+	  output file. Their values correspond to the lastURL probed by the
+	  script. There are two possible cases.
+	  
+	  In the best case scenario, the lastURL will be the URL of a 
+	  Shibboleth IdP V2 Status endpoint (as in the previous two output 
+	  files). In this case, the initial probe succeeds but the second 
+	  probe (at the Status endpoint) is inconclusive. This usually
+	  indicates an unexpected configuration issue at the IdP.
+	  
+	  In the worst case scenario, the lastURL will be the endpoint
+	  location taken from metadata. In this case, the initial probe
+	  fails, which precludes further probing. This indicates a 
+	  potentially serious issue at the IdP.
+	  
+	  The entityID, displayName, orgName, and registrarID fields are the
+	  same as in the previous output file.
 
 	Examples: ${0##*/} -h
 	          ${0##*/} -t ${CONNECT_TIMEOUT_DEFAULT} -m ${max_time_default} \$id
@@ -389,12 +407,12 @@ done
 config_file_default="${script_bin}/.config_shib_idp_probe.sh"
 
 # output filenames
-SHIB_IDP_NO_ENDPOINT_FILENAME="idps-shib-no-endpoint.txt"
 NOT_SHIB_IDP_FILENAME="idps-not-shib.txt"
 SHIB_IDP_LOG_FILENAME="idps-shib-log.txt"
-SHIB_IDP_VERSION_LOG_FILENAME="idps-shib-version-log.txt"
-SHIB_IDP_NAMES_FILENAME="idps-shib-names-log.txt"
-SHIB_IDP_CODES_FILENAME="idps-shib-codes-log.txt"
+SHIB_IDP_STATUS_LOG_FILENAME="idps-shib-status-log.txt"
+SHIB_IDP_V3_LIST_FILENAME="idps-shib-v3-list.txt"
+SHIB_IDP_V2_LIST_FILENAME="idps-shib-v2-list.txt"
+SHIB_IDP_V_UNKNOWN_LIST_FILENAME="idps-shib-v-unknown-list.txt"
 ERROR_LOG_FILENAME="error-log.txt"
 COMPATIBILITY_SCRIPT_FILENAME="compatibility.sh"
 
@@ -639,22 +657,23 @@ init_out_files () {
 	$DO_NOT_PRINT_FILES && return
 	
 	# output files
-	SHIB_IDP_NO_ENDPOINT_FILE="$OUT_DIR/$SHIB_IDP_NO_ENDPOINT_FILENAME"
 	NOT_SHIB_IDP_FILE="$OUT_DIR/$NOT_SHIB_IDP_FILENAME"
 	SHIB_IDP_LOG_FILE="$OUT_DIR/$SHIB_IDP_LOG_FILENAME"
-	SHIB_IDP_VERSION_LOG_FILE="$OUT_DIR/$SHIB_IDP_VERSION_LOG_FILENAME"
-	SHIB_IDP_NAMES_FILE="$OUT_DIR/$SHIB_IDP_NAMES_FILENAME"
-	SHIB_IDP_CODES_FILE="$OUT_DIR/$SHIB_IDP_CODES_FILENAME"
+	SHIB_IDP_STATUS_LOG_FILE="$OUT_DIR/$SHIB_IDP_STATUS_LOG_FILENAME"
+	SHIB_IDP_V3_LIST_FILE="$OUT_DIR/$SHIB_IDP_V3_LIST_FILENAME"
+	SHIB_IDP_V2_LIST_FILE="$OUT_DIR/$SHIB_IDP_V2_LIST_FILENAME"
+	SHIB_IDP_V_UNKNOWN_LIST_FILE="$OUT_DIR/$SHIB_IDP_V_UNKNOWN_LIST_FILENAME"
 	ERROR_LOG_FILE="$OUT_DIR/$ERROR_LOG_FILENAME"
 	COMPATIBILITY_SCRIPT_FILE="$OUT_DIR/$COMPATIBILITY_SCRIPT_FILENAME"
 	
 	# clean up from last time if necessary
-	/bin/rm -f "$SHIB_IDP_NO_ENDPOINT_FILE"
 	/bin/rm -f "$NOT_SHIB_IDP_FILE"
 	/bin/rm -f "$SHIB_IDP_LOG_FILE"
-	/bin/rm -f "$SHIB_IDP_VERSION_LOG_FILE"
-	/bin/rm -f "$SHIB_IDP_NAMES_FILE"
+	/bin/rm -f "$SHIB_IDP_STATUS_LOG_FILE"
 	/bin/rm -f "$SHIB_IDP_CODES_FILE"
+	/bin/rm -f "$SHIB_IDP_V3_LIST_FILE"
+	/bin/rm -f "$SHIB_IDP_V2_LIST_FILE"
+	/bin/rm -f "$SHIB_IDP_V_UNKNOWN_LIST_FILE"
 	/bin/rm -f "$ERROR_LOG_FILE"
 
 	# redirect stderr to a file
@@ -670,12 +689,12 @@ init_out_files () {
 	MD_PATH=$md_path
 	
 	# output files
-	SHIB_IDP_NO_ENDPOINT_FILE=$SHIB_IDP_NO_ENDPOINT_FILE
 	NOT_SHIB_IDP_FILE=$NOT_SHIB_IDP_FILE
 	SHIB_IDP_LOG_FILE=$SHIB_IDP_LOG_FILE
-	SHIB_IDP_VERSION_LOG_FILE=$SHIB_IDP_VERSION_LOG_FILE
-	SHIB_IDP_NAMES_FILE=$SHIB_IDP_NAMES_FILE
-	SHIB_IDP_CODES_FILE=$SHIB_IDP_CODES_FILE
+	SHIB_IDP_STATUS_LOG_FILE=$SHIB_IDP_STATUS_LOG_FILE
+	SHIB_IDP_V3_LIST_FILE=$SHIB_IDP_V3_LIST_FILE
+	SHIB_IDP_V2_LIST_FILE=$SHIB_IDP_V2_LIST_FILE
+	SHIB_IDP_V_UNKNOWN_LIST_FILE=$SHIB_IDP_V_UNKNOWN_LIST_FILE
 	ERROR_LOG_FILE=$ERROR_LOG_FILE
 	
 	# temporary output directory
@@ -683,73 +702,138 @@ init_out_files () {
 COMPATIBILITY_SCRIPT
 }
 
-print_idp_names_logfile () {
+print_not_shib_idp_log () {
+	$DO_NOT_PRINT_FILES && return
+
+	# command-line arguments
+	local location
+	local entityID
+	local registrarID
+
+	# command-line options
+	local out_file
+
+	# process command-line options (if any)
+	local OPTARG
+	local OPTIND
+	local opt
+	while getopts ":f:" opt; do
+		case $opt in
+			f)
+				out_file="$OPTARG"
+				;;
+			\?)
+				echo "ERROR: $FUNCNAME: Unrecognized option: -$OPTARG" >&2
+				return 2
+				;;
+			:)
+				echo "ERROR: $FUNCNAME: Option -$OPTARG requires an argument" >&2
+				return 2
+				;;
+		esac
+	done
+	
+	shift $(( OPTIND - 1 ))
+	
+	location=$1
+	entityID=$2
+	registrarID=$3
+
+	printf "%s %s %s\n" "$location" "$entityID" "$registrarID" >> "$out_file"
+}
+
+print_shib_idp_log () {
 	$DO_NOT_PRINT_FILES && return
 	
-	local orgName="$1"
-	local displayName="$2"
-	local entityID="$3"
-	local registrarID="$4"
-
-	printf "%s\t%s\t%s\t%s\n" "$orgName" "$displayName" "$entityID" "$registrarID" >> "$SHIB_IDP_NAMES_FILE"
-}
-
-print_idp_codes_logfile () {
-	$DO_NOT_PRINT_FILES && return
-
-	local statusCode=$1
-	local responseCode=$2
-	local entityID=$3
-	local registrarID=$4
-
-	printf "%s\t%s\t%s\t%s\n" "$statusCode" "$responseCode" "$entityID" "$registrarID" >> "$SHIB_IDP_CODES_FILE"
-}
-
-print_no_http_endpoint_logfile () {
-	$DO_NOT_PRINT_FILES && return
-
-	local entityID=$1
-	local registrarID=$2
+	# command-line arguments
+	local errorCode
+	local outputString
+	local location
+	local entityID
+	local registrarID
 	
-	printf "%s %s\n" "$entityID" "$registrarID" >> "$SHIB_IDP_NO_ENDPOINT_FILE"
+	# command-line options
+	local out_file
+
+	# process command-line options (if any)
+	local OPTARG
+	local OPTIND
+	local opt
+	while getopts ":f:" opt; do
+		case $opt in
+			f)
+				out_file="$OPTARG"
+				;;
+			\?)
+				echo "ERROR: $FUNCNAME: Unrecognized option: -$OPTARG" >&2
+				return 2
+				;;
+			:)
+				echo "ERROR: $FUNCNAME: Option -$OPTARG requires an argument" >&2
+				return 2
+				;;
+		esac
+	done
+	
+	shift $(( OPTIND - 1 ))
+	
+	errorCode=$1
+	outputString=$2
+	location=$3
+	entityID=$4
+	registrarID=$5
+	
+	printf "%s %s %s " $errorCode $outputString $location >> "$out_file"
+	printf "%s %s\n" $entityID $registrarID >> "$out_file"
 }
 
-print_not_shib_logfile () {
+print_shib_idp_list () {
 	$DO_NOT_PRINT_FILES && return
+	
+	# command-line arguments
+	local errorCode
+	local responseCode
+	local location
+	local entityID
+	local displayName
+	local orgName
+	local registrarID
+	
+	# command-line options
+	local out_file
 
-	local location=$1
-	local entityID=$2
-	local registrarID=$3
-
-	printf "%s %s %s\n" "$location" "$entityID" "$registrarID" >> "$NOT_SHIB_IDP_FILE"
-}
-
-print_logfile () {
-	$DO_NOT_PRINT_FILES && return
-
-	local error_code="$1"
-	local output_string="$2"
-	local location="$3"
-	local binding="$4"
-	local entityID="$5"
-	local registrarID="$6"
-
-	printf "%s %s %s " "$error_code" "$output_string" "$location" >> "$SHIB_IDP_LOG_FILE"
-	printf "%s %s %s\n" "$binding" "$entityID" "$registrarID" >> "$SHIB_IDP_LOG_FILE"
-}
-
-print_version_logfile () {
-	$DO_NOT_PRINT_FILES && return
-
-	local error_code="$1"
-	local output_string="$2"
-	local statusURL="$3"
-	local shibVersion="$4"
-	local entityID="$5"
-	local registrarID="$6"
-
-	printf "%s %s %s " "$error_code" "$output_string" "$statusURL" >> "$SHIB_IDP_VERSION_LOG_FILE"
-	printf "%s %s %s\n" "$shibVersion" "$entityID" "$registrarID" >> "$SHIB_IDP_VERSION_LOG_FILE"
+	# process command-line options (if any)
+	local OPTARG
+	local OPTIND
+	local opt
+	while getopts ":f:" opt; do
+		case $opt in
+			f)
+				out_file="$OPTARG"
+				;;
+			\?)
+				echo "ERROR: $FUNCNAME: Unrecognized option: -$OPTARG" >&2
+				return 2
+				;;
+			:)
+				echo "ERROR: $FUNCNAME: Option -$OPTARG requires an argument" >&2
+				return 2
+				;;
+		esac
+	done
+	
+	shift $(( OPTIND - 1 ))
+	
+	errorCode=$1
+	responseCode=$2
+	location=$3
+	entityID=$4
+	displayName="$5"
+	orgName="$6"
+	registrarID=$7
+	
+	printf "%s\t%s\t%s\t" $errorCode $responseCode $location >> "$out_file"
+	printf "%s\t%s\t%s\t%s\n" $entityID "$displayName" "$orgName" $registrarID >> "$out_file"
 }
 
 #####################################################################
@@ -815,7 +899,6 @@ fi
 	
 	# if there is no endpoint, short-circuit the while-loop
 	if [ -z "$endpoint" ]; then
-		print_no_http_endpoint_logfile "$entityID" "$registrarID"
 		echo "WARNING: $script_name: IdP has no browser-facing endpoint: $entityID" >&2
 		continue
 	fi
@@ -832,7 +915,6 @@ fi
 		echo "WARNING: $script_name: unable to extract IdP names for entityID: $entityID" >&2
 		displayName=UNKNOWN; orgName=UNKNOWN
 	fi
-	print_idp_names_logfile "$orgName" "$displayName" "$entityID" "$registrarID"
 	
 	# compute the endpoint location and binding
 	location=$( echo "$endpoint" \
@@ -845,7 +927,7 @@ fi
 	# if the endpoint location does not indicate Shibboleth, short-circuit the while-loop
 	if ! echo "$location" | $_GREP -Eq '/profile/.*(Redirect|POST|Shibboleth)/SSO$'; then
 	
-		print_not_shib_logfile "$location" "$entityID" "$registrarID"
+		print_not_shib_idp_log -f "$NOT_SHIB_IDP_FILE" "$location" "$entityID" "$registrarID"
 		echo "INFO: $script_name: entity is not a Shibboleth IdP: $entityID"
 		continue
 	fi
@@ -864,20 +946,21 @@ fi
 	curl_error_code=$( echo "$output" | $_CUT -f1 -d" " )
 	curl_output=$( echo "$output" | $_CUT -f2 -d" " )
 
+	print_shib_idp_log -f "$SHIB_IDP_LOG_FILE" \
+		$curl_error_code $curl_output $location $entityID $registrarID
+		
 	if echo "$output" | $_GREP -Eq ';response:(000|404|302);'; then
 
 		# output results
-		http_response_code=$( echo "$curl_output" | $_SED -e 's/^.*;response:\([^;]*\).*$/\1/' )
-		print_idp_codes_logfile "$curl_error_code" "$http_response_code" "$entityID" "$registrarID"
-		print_logfile $curl_error_code $curl_output $location FAIL $entityID $registrarID
+		http_response_code=$( echo "$curl_output" | $_SED -e 's/^.*;response:\([^;]*\).*$/\1/' )		
+		print_shib_idp_list -f "$SHIB_IDP_V_UNKNOWN_LIST_FILE" \
+			$curl_error_code $http_response_code $location \
+			$entityID "$displayName" "$orgName" $registrarID
 		
 		# print interactive output (to stderr)
 		echo "WARNING: $script_name: initial endpoint probe failed for IdP: $entityID" >&2
 		printf "%s %s %s %s\n" "$curl_error_code" "$curl_output" "$location" FAIL >&2
 		continue
-	else
-		# output results
-		print_logfile $curl_error_code $curl_output $location PASS $entityID $registrarID
 	fi
 
 	# compute the Status URL of a typical Shibboleth V2 IdP
@@ -896,23 +979,29 @@ fi
 		"$statusURL"
 	)
 	curl_error_code=$?
-	http_response_code=$( echo "$curl_output" | $_SED -e 's/^.*;response:\([^;]*\).*$/\1/' )
+
+	print_shib_idp_log -f "$SHIB_IDP_STATUS_LOG_FILE" \
+		$curl_error_code $curl_output $statusURL $entityID $registrarID
+	
+	# defaults
+	shibVersion=SHIB?; out_file="$SHIB_IDP_V_UNKNOWN_LIST_FILE"
 
 	# If the response code is 200 and the response is "ok", then the IdP is a 
 	# a Shibboleth V2 IdP. Otherwise, if the response code is 404, then the 
 	# IdP is probably a Shibboleth V3 IdP. All other results are indeterminate.
-	shibVersion=SHIB?  # default
+	http_response_code=$( echo "$curl_output" | $_SED -e 's/^.*;response:\([^;]*\).*$/\1/' )
 	if [[ "$http_response_code" == 200 ]]; then
 		if /bin/cat "$HTTP_RESPONSE_FILE" | /usr/bin/head -n 1 | $_GREP -q '^ok'; then
-			shibVersion=SHIB2
+			shibVersion=SHIB2; out_file="$SHIB_IDP_V2_LIST_FILE"
 		fi
 	elif [[ "$http_response_code" == 404 ]]; then
-		shibVersion=SHIB3
+		shibVersion=SHIB3; out_file="$SHIB_IDP_V3_LIST_FILE"
 	fi
 
 	# output results
-	print_idp_codes_logfile "$curl_error_code" "$http_response_code" "$entityID" "$registrarID"
-	print_version_logfile $curl_error_code $curl_output $statusURL $shibVersion $entityID $registrarID
+	print_shib_idp_list -f "$out_file" \
+		$curl_error_code $http_response_code $statusURL \
+		$entityID "$displayName" "$orgName" $registrarID
 
 	# print interactive output
 	printf "%s %s %s %s\n" "$curl_error_code" "$curl_output" "$statusURL" "$shibVersion"
