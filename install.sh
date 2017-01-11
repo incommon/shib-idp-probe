@@ -1,7 +1,7 @@
 #!/bin/bash
 
 #######################################################################
-# Copyright 2016 Internet2
+# Copyright 2016-2017 Internet2
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -107,6 +107,7 @@ while read source_file; do
 		exit $exit_status
 	fi
 done <<SOURCES
+$script_bin/lib/entityIDs_IdP_list_txt.xsl
 $script_bin/lib/extract_IdP_entityIDs.xsl
 $script_bin/lib/extract_IdP_names.xsl
 $script_bin/lib/extract_InCommon_IdP_entityIDs.xsl
