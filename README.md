@@ -57,6 +57,7 @@ command_paths.sh
 compatible_date.sh
 compatible_mktemp.sh
 config_tools.sh
+entityIDs_IdP_list_txt.xsl
 extract_IdP_entityIDs.xsl
 extract_IdP_names.xsl
 extract_InCommon_IdP_entityIDs.xsl
