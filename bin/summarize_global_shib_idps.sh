@@ -48,11 +48,6 @@ HELP_MSG
 script_name=${0##*/}  # equivalent to basename $0
 script_bin=${0%/*}  # equivalent to dirname $0
 
-# library filenames
-COMMAND_PATHS_FILENAME=command_paths.sh
-COMPATIBLE_MKTEMP_FILENAME=compatible_mktemp.sh
-MD_TOOLS_FILENAME=md_tools.sh
-
 #######################################################################
 # Process command-line options and arguments
 #######################################################################
@@ -173,22 +168,36 @@ if $quiet_mode; then
 	exec 2>"$ERROR_LOG_FILE"
 fi
 
-# check the source lib directory
-if [ ! -d "$LIB_DIR" ]; then
-	printf "ERROR: LIB_DIR does not exist: %s\n" "$LIB_DIR" >&2
+# determine the source lib directory
+if [ -z "$LIB_DIR" ]; then
+	echo "ERROR: $script_name requires env var LIB_DIR" >&2
 	exit 2
 fi
-$verbose_mode && printf "$script_name using LIB_DIR: %s\n" "$LIB_DIR"
+if [ ! -d "$LIB_DIR" ]; then
+	echo "ERROR: $script_name: directory does not exist: $LIB_DIR" >&2
+	exit 2
+fi
+$verbose_mode && printf "$script_name using source lib directory: %s\n" "$LIB_DIR"
 
-# source lib files (always source command_paths first)
-for source_filename in $COMMAND_PATHS_FILENAME $COMPATIBLE_MKTEMP_FILENAME $MD_TOOLS_FILENAME; do
-	source_file="$LIB_DIR/$source_filename"
-	$verbose_mode && printf "$script_name sourcing lib file: %s\n" "$source_file"
-	source "$source_file" >&2
-	exit_status=$?
-	if [ $exit_status -ne 0 ]; then
-		echo "ERROR: ${script_name} failed to source script $source_file" >&2
-		exit $exit_status
+# library filenames (always list command_paths first)
+LIB_FILENAMES="command_paths.sh
+compatible_mktemp.sh
+http_tools.sh
+md_tools.sh"
+
+# source lib files
+for lib_filename in $LIB_FILENAMES; do
+	lib_file="$LIB_DIR/$lib_filename"
+	if [ ! -f "$lib_file" ]; then
+		echo "ERROR: $script_name: lib file does not exist: $lib_file" >&2
+		exit 2
+	fi
+	$verbose_mode && printf "$script_name sourcing lib file: %s\n" "$lib_file"
+	source "$lib_file"
+	status_code=$?
+	if [ $status_code -ne 0 ]; then
+		echo "ERROR: $script_name failed to source lib file ($status_code) $lib_file" >&2
+		exit 2
 	fi
 done
 
