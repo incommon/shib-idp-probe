@@ -1,7 +1,7 @@
 #!/bin/bash
 
 #######################################################################
-# Copyright 2015--2016 Internet2
+# Copyright 2015--2017 Internet2
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -16,7 +16,7 @@
 # limitations under the License.
 #######################################################################
 
-script_version="2.1"
+script_version="2.2"
 user_agent_string="Shibboleth IdP Probe ${script_version}"
 
 #######################################################################
@@ -645,12 +645,8 @@ else
 fi
 $verbose_mode && printf "$script_name processing temp input file: %s\n" "$IN_FILE"
 
-binding_uris="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect
-urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST
-urn:mace:shibboleth:1.0:profiles:AuthnRequest"
-
 #####################################################################
-# Helper functions
+# Output functions
 #####################################################################
 
 init_out_files () {
@@ -837,110 +833,149 @@ print_shib_idp_list () {
 }
 
 #####################################################################
-# Main processing
+# Helper functions
 #####################################################################
 
-init_out_files
+# depends on:
+#   md_tools.sh
+#   http_tools.sh
+#   extract_entity.xsl
+#
+get_entity_descriptor () {
 
-if $verbose_mode; then
-	num_entityIDs=$( /bin/cat $IN_FILE | /usr/bin/wc -l )
-	printf "$script_name processing %d entityIDs\n" $num_entityIDs
-fi
+	local status_code
 
-# iterate over all entityIDs in the file
-/bin/cat $IN_FILE | while read entityID; do
-	
-	# get the entity descriptor for this entityID
+	# get entity metadata for this entityID
 	if $md_file_mode; then
 		entityDescriptor=$( getEntityFromFile -f "$md_path" $entityID )
 	else
 		entityDescriptor=$( getEntityFromServer -T "$tmp_dir" -u "$MDQ_BASE_URL" $entityID )
 	fi
-	exit_code=$?
-	if [ "$exit_code" -ne 0 ]; then
-		echo "ERROR: $script_name: unable to obtain metadata for entityID: $entityID" >&2
-		[ "$exit_code" -gt 1 ] && exit 1
-		continue
+	status_code=$?
+	if [ "$status_code" -ne 0 ]; then
+		echo "ERROR: $FUNCNAME: unable to obtain metadata for entity: $entityID" >&2
+		[ "$status_code" -gt 1 ] && return 3
+		return 1
 	fi
 	
-	# short-circuit the while-loop if this is not an IdP
-	if ! echo "$entityDescriptor" | $_GREP -Fq 'IDPSSODescriptor '; then
-		echo "WARNING: $script_name: entity is not an IdP: $entityID" >&2
-		continue
+	return 0
+}
+
+# depends on:
+#   md_tools.sh
+#   entity_endpoints_txt.xsl
+#   entity_idp_names_txt.xsl
+#
+parse_entity_descriptor () {
+
+	local status_code
+	local names
+	
+	# short-circuit if this entity is not an IdP
+	if ! echo "$entityDescriptor" | $_GREP -Eq '<(md:)?IDPSSODescriptor '; then
+		echo "WARNING: $FUNCNAME: entity is not an IdP: $entityID" >&2
+		return 1
 	fi
 	
-	# extract the registrar ID from the entity descriptor
-	registrarID=$( echo "$entityDescriptor" \
-		| $_GREP -F -m 1 ' registrationAuthority=' \
-		| $_SED -e 's/^.* registrationAuthority="\([^"]*\)".*$/\1/'
-	)
-	
-	# if there is no registrar ID, continue processing
-	if [ -z "$registrarID" ]; then
-		registrarID=NULL
-	fi
-	
-	# compute all SSO endpoints
+	# list all the IdP SSO endpoints in the entity descriptor
 	endpoints=$( echo "$entityDescriptor" \
-		| $_GREP -E '<([^:]+:)?SingleSignOnService '
+		| listEndpoints \
+		| filterEndpoints -r IDPSSODescriptor -t SingleSignOnService
 	)
-	if [ -z "$endpoints" ]; then
-		echo "ERROR: $script_name: IdP has no SSO endpoints: $entityID" >&2
-		continue
+	status_code=$?
+	if [ "$status_code" -ne 0 ]; then
+		echo "ERROR: $FUNCNAME: unable to obtain IdP SSO endpoints for entity: $entityID" >&2
+		return 3
 	fi
+
+	# every IdP MUST have at least one SSO endpoint
+	if [ -z "$endpoints" ]; then
+		echo "ERROR: $FUNCNAME: entity has no IdP SSO endpoints: $entityID" >&2
+		return 4
+	fi
+
+	# extract the IdP names (for logging purposes)
+	names=$( echo "$entityDescriptor" | extractIdPNames )
+	status_code=$?
+	if [ "$status_code" -ne 0 ]; then
+		echo "ERROR: $FUNCNAME: unable to obtain IdP names for entity: $entityID" >&2
+		return 5
+	fi
+	
+	# IdP mdui:DisplayName
+	displayName=$( echo "$names" | $_CUT -f2 )
+	[ -z "$displayName" ] && displayName=NULL
+	
+	# md:OrganizationName is best for metadata registered by InCommon
+	# (admittedly, should be using md:OrganizationDisplayName instead)
+	orgName=$( echo "$names" | $_CUT -f3 )
+	[ -z "$orgName" ] && orgName=NULL
+	
+	# mdrpi:RegistrationInfo/@registrationAuthority
+	registrarID=$( echo "$names" | $_CUT -f5 )
+	[ -z "$registrarID" ] && registrarID=NULL
+	
+	return 0
+}
+
+# list of binding URIs for the loop below
+binding_uris="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect
+urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST
+urn:mace:shibboleth:1.0:profiles:AuthnRequest"
+
+# depends on:
+#   md_tools.sh
+#
+choose_sso_endpoint () {
 
 	# choose a browser-facing endpoint to probe
-	for binding_uri in $binding_uris; do
-		endpoint=$( echo "$endpoints" \
-			| $_GREP -F -m 1 ' Binding="'$binding_uri'"'
+	for binding in $binding_uris; do
+		location=$( echo "$endpoints" \
+			| filterEndpoints -b $binding \
+			| listEndpointLocations \
+			| /usr/bin/head -n 1
 		)
-		[ -n "$endpoint" ] && break
+		[ -n "$location" ] && break
 	done
 	
-	# if there is no endpoint, short-circuit the while-loop
-	if [ -z "$endpoint" ]; then
-		echo "WARNING: $script_name: IdP has no browser-facing endpoint: $entityID" >&2
-		continue
+	# if there is no endpoint to probe, short-circuit the while-loop
+	if [ -z "$location" ]; then
+		echo "WARNING: $FUNCNAME: IdP has no suitable SSO endpoint: $entityID" >&2
+		return 1
 	fi
 	
-	# print names
-	names=$( echo "$entityDescriptor" \
-		| /usr/bin/xsltproc $LIB_DIR/extract_IdP_names.xsl -
-	)
-	exit_code=$?
-	if [ "$exit_code" -eq 0 ]; then
-		displayName=$( echo "$names" | $_CUT -f2 )
-		orgName=$( echo "$names" | $_CUT -f3 )
-	else
-		echo "WARNING: $script_name: unable to extract IdP names for entityID: $entityID" >&2
-		displayName=UNKNOWN; orgName=UNKNOWN
-	fi
-	
-	# compute the endpoint location and binding
-	location=$( echo "$endpoint" \
-		| $_SED -e 's/^.* Location="\([^"]*\)".*$/\1/'
-	)
-	binding=$( echo "$endpoint" \
-		| $_SED -e 's/^.* Binding="\([^"]*\)".*$/\1/'
-	)
-
 	# if the endpoint location does not indicate Shibboleth, short-circuit the while-loop
 	if ! echo "$location" | $_GREP -Eq '/profile/.*(Redirect|POST|Shibboleth)/SSO$'; then
 	
 		print_not_shib_idp_log -f "$NOT_SHIB_IDP_FILE" "$location" "$entityID" "$registrarID"
-		echo "INFO: $script_name: entity is not a Shibboleth IdP: $entityID"
-		continue
+		echo "INFO: $FUNCNAME: entity is not a Shibboleth IdP: $entityID"
+		return 1
 	fi
+	
+	return 0
+}
+
+# depends on:
+#   saml_tools.sh
+#   http_tools.sh
+#
+probe_sso_endpoint () {
+
+	local output
+	local status_code
+	local curl_error_code
+	local curl_output
+	local http_response_code
 
 	# probe the endpoint
 	output=$( probe_saml_idp_endpoint $curl_opts \
 		-T "$tmp_dir" \
 		$location $binding SingleSignOnService
 	)
-	exit_code=$?
-	if [ "$exit_code" -ne 0 ]; then
-		echo "ERROR: $script_name: probe_saml_idp_endpoint failed ($exit_code)" >&2
-		exit 3
+	status_code=$?
+	if [ "$status_code" -ne 0 ]; then
+		echo "ERROR: $FUNCNAME: endpoint probe failed ($status_code): $location" >&2
+		return 3
 	fi
 		
 	curl_error_code=$( echo "$output" | $_CUT -f1 -d" " )
@@ -958,11 +993,26 @@ fi
 			$entityID "$displayName" "$orgName" $registrarID
 		
 		# print interactive output (to stderr)
-		echo "WARNING: $script_name: initial endpoint probe failed for IdP: $entityID" >&2
+		echo "WARNING: $FUNCNAME: initial endpoint probe failed for IdP: $entityID" >&2
 		printf "%s %s %s %s\n" "$curl_error_code" "$curl_output" "$location" FAIL >&2
-		continue
+		return 1
 	fi
+	
+	return 0
+}
 
+# no dependencies
+#
+probe_status_endpoint () {
+
+	#local status_code
+	local statusURL
+	local curl_error_code
+	local curl_output
+	local http_response_code
+	local shibVersion
+	local out_file
+	
 	# compute the Status URL of a typical Shibboleth V2 IdP
 	#statusURL=$( echo "$location" \
 	#	| $_SED -e 's/'$binding'\/SSO$//' -e 's/SAML2\/$//' -e 's/Shibboleth\/$//' -e 's/\/$/\/Status/'
@@ -1006,6 +1056,79 @@ fi
 	# print interactive output
 	printf "%s %s %s %s\n" "$curl_error_code" "$curl_output" "$statusURL" "$shibVersion"
 	
+	return
+}
+
+#####################################################################
+# Main processing
+#####################################################################
+
+init_out_files
+
+if $verbose_mode; then
+	num_entityIDs=$( /bin/cat $IN_FILE | /usr/bin/wc -l )
+	printf "$script_name processing %d entityIDs\n" $num_entityIDs
+fi
+
+# Given a list of entityIDs, iterate over each entityID as follows:
+#
+#   1. Get entity metadata
+#   2. Parse entity metadata
+#   3. Choose a browser-facing SSO endpoint
+#   4. If the IdP is a Shibboleth IdP, probe the SSO endpoint
+#   5. If the initial probe is successful, probe the Status endpoint
+#
+# Note that only Shibboleth IdP V2 has such a Status endpoint. 
+# Thus the script is able to distinguish Shibboleth IdP V2 
+# deployments with high probability. If the IdP responds to the 
+# Status probe with 404 Not Found, the IdP is very likely an 
+# instance of Shibboleth IdP V3 (since V3 and later versions
+# do not have a Status endpoint).
+#
+/bin/cat $IN_FILE | while read entityID; do
+	
+	# if status_code > 1, a fatal error occurred
+	
+	# get entity metadata
+	get_entity_descriptor
+	status_code=$?
+	if [ "$status_code" -ne 0 ]; then
+		[ "$status_code" -gt 1 ] && exit "$status_code"
+		continue
+	fi
+	
+	# parse entity metadata
+	parse_entity_descriptor
+	status_code=$?
+	if [ "$status_code" -ne 0 ]; then
+		[ "$status_code" -gt 1 ] && exit "$status_code"
+		continue
+	fi
+	
+	# choose a suitable browser-facing SSO endpoint
+	choose_sso_endpoint
+	status_code=$?
+	if [ "$status_code" -ne 0 ]; then
+		[ "$status_code" -gt 1 ] && exit "$status_code"
+		continue
+	fi
+	
+	# probe the SSO endpoint
+	probe_sso_endpoint
+	status_code=$?
+	if [ "$status_code" -ne 0 ]; then
+		[ "$status_code" -gt 1 ] && exit "$status_code"
+		continue
+	fi
+	
+	# probe the Status endpoint
+	probe_status_endpoint
+	status_code=$?
+	if [ "$status_code" -ne 0 ]; then
+		[ "$status_code" -gt 1 ] && exit "$status_code"
+		continue
+	fi
+		
 done
 
-exit 0
+exit
