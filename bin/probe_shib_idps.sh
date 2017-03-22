@@ -16,7 +16,7 @@
 # limitations under the License.
 #######################################################################
 
-script_version="2.2"
+script_version="2.3"
 user_agent_string="Shibboleth IdP Probe ${script_version}"
 
 #######################################################################
@@ -35,7 +35,7 @@ display_help () {
 	This script ignores non-IdPs. Non-Shibboleth IdPs are also ignored. 
 	This script probes Shibboleth IdP deployments only.
 
-	Usage: ${0##*/} [-hvq] [-t CONNECT_TIME [-m MAX_TIME]] [-r MAX_REDIRS] [-f MD_PATH] [-c CONFIG_FILE] [-d OUT_DIR] [ID ...]
+	Usage: ${0##*/} [-hvq] [-t CONNECT_TIME [-m MAX_TIME]] [-r MAX_REDIRS] [-f MD_PATH] [-d OUT_DIR] [ID ...]
 	
 	The script optionally takes a sequence of identifiers on the command
 	line. If none are given, the script takes its input from stdin.
@@ -102,42 +102,57 @@ display_help () {
 	
 	CONFIGURATION
 	
-	The script reads a file of config parameters. By default, the 
-	script loads the config file at the following file location:
+	The script reads a file of config parameters. The config file is
+	loaded from the following file location:
 	
-	  $config_file_default
+	  $config_file
 	
-	A custom config file is loaded if the -c option is included on 
-	the command line. In either case, the following parameters are 
-	initialized in the config file:
+	As a result of reading the config file, the following config 
+	parameters are initialized:
 	
-	  MDQ_BASE_URL
-	  CONNECT_TIMEOUT_DEFAULT
-	  MAX_REDIRS_DEFAULT
-	  SAML2_SP_ENTITY_ID
-	  SAML2_SP_ACS_URL
-	  SAML2_SP_ACS_BINDING
-	  SAML1_SP_ENTITY_ID
-	  SAML1_SP_ACS_URL
-	  SAML1_SP_ACS_BINDING
+	  MDQ_BASE_URL=$MDQ_BASE_URL
+	  CONNECT_TIMEOUT_DEFAULT=$CONNECT_TIMEOUT_DEFAULT
+	  MAX_REDIRS_DEFAULT=$MAX_REDIRS_DEFAULT
+	  SAML2_SP_ENTITY_ID=$SAML2_SP_ENTITY_ID
+	  SAML2_SP_ACS_URL=$SAML2_SP_ACS_URL
+	  SAML2_SP_ACS_BINDING=$SAML2_SP_ACS_BINDING
+	  SAML1_SP_ENTITY_ID=$SAML1_SP_ENTITY_ID
+	  SAML1_SP_ACS_URL=$SAML1_SP_ACS_URL
+	  SAML1_SP_ACS_BINDING=$SAML1_SP_ACS_BINDING
 	  
 	The MDQ_BASE_URL is the base URL of a metadata query server 
 	(i.e., a server that conforms to the Metadata Query Protocol). 
 	The base URL is used to construct an MDQ request URL, which the 
-	script uses to request entity metadata just-in-time.
+	script uses to request entity metadata just-in-time. To use a
+	metadata file in the file system, specify the -f option on the
+	command line.
+	
+	The CONNECT_TIMEOUT_DEFAULT is the default maximum TCP connect 
+	time. To override the default on the fly, specify the -t option 
+	on the command line.
+	
+	The MAX_REDIRS_DEFAULT is the default maximum number of redirects 
+	followed. To override the default on the fly, specify the -r option 
+	on the command line.
 	
 	The three SAML2_SP parameters define a SAML2 SP, that is, an SP
-	with one or more browser-facing SAML2 endpoints in metadata. The 
-	SAML AuthnRequest transmitted to the IdP contains the values of 
+	with one or more SAML2 browser-facing endpoints in metadata. The 
+	SAML2 AuthnRequest transmitted to the IdP contains the values of 
 	these parameters. Note: An IdP reacts differently to requests 
-	from different SPs. Changing the values of these parameters will
-	likely produce different results.
+	from different SPs. Changing the values of these parameters may
+	produce different results.
 	
 	Similarly, the three SAML1_SP parameters define a SAML1 SP, that
-	is, an SP with a browser-facing SAML1 endpoint in metadata. 
-	Note: Since any given SP may support both SAML2 and SAML1, the
-	SAML1_SP_ENTITY_ID parameter may be identical to the
-	SAML2_SP_ENTITY_ID parameter.
+	is, an SP with a SAML1 browser-facing endpoint in metadata. (Any
+	given SP may support both SAML2 and SAML1, in which case the
+	SAML1_SP_ENTITY_ID config parameter may be identical to the
+	SAML2_SP_ENTITY_ID parameter.)
+	
+	Typically the SAML2_SP and SAML1_SP config parameters correspond
+	to actual SPs that the IdP trusts, that is, for which the IdP has
+	consumed metadata. This is not strictly necessary, however. These 
+	config parameters may be intentionally bogus in order to test the 
+	resulting IdP response.
 	
 	LIBRARY
 	
@@ -403,8 +418,61 @@ for lib_filename in $LIB_FILENAMES; do
 	fi
 done
 
+# If env var TMPDIR exists, use it; otherwise 
+# create a new TMPDIR and use that instead.
+if [ -z "$TMPDIR" ] || [ ! -d "$TMPDIR" ]; then
+	# create temporary directory
+	TMPDIR="$( make_temp_file -d )"
+	if [ ! -d "$TMPDIR" ] ; then
+		printf "ERROR: $script_name unable to create temporary dir\n" >&2
+		exit 2
+	fi
+fi
+
+# use TMPDIR directory (remove trailing slash)
+tmp_dir="${TMPDIR%%/}/probe_shib_idps_$$"
+
+# every run of this script gets its own subdir
+if [ -d "$tmp_dir" ]; then
+	echo "ERROR: $script_name: directory already exists: $tmp_dir" >&2
+	exit 2
+fi
+
+# create temporary subdirectory
+/bin/mkdir "$tmp_dir"
+status_code=$?
+if [ $status_code -ne 0 ]; then
+	echo "ERROR: $script_name failed to create tmp dir ($status_code) $tmp_dir" >&2
+	exit 2
+fi
+
+log_file="$tmp_dir/main_log.txt"
+
+# delayed logging
+printf "$script_name using source lib directory: %s\n" "$LIB_DIR" >> "$log_file"
+for lib_filename in $LIB_FILENAMES; do
+	lib_file="$LIB_DIR/$lib_filename"
+	printf "$script_name sourced lib file: %s\n" "$lib_file" >> "$log_file"
+done
+
 # default config file
-config_file_default="${script_bin}/.config_shib_idp_probe.sh"
+config_file="${script_bin}/.config_shib_idp_probe.sh"
+
+# load config file
+load_config -v "$config_file" >> "$log_file"
+status_code=$?
+if [ $status_code -ne 0 ]; then
+	echo "ERROR: $script_name failed to load $config_file" >&2
+	exit 2
+fi
+
+# validate config parameters
+validate_config -v >> "$log_file"
+status_code=$?
+if [ $status_code -ne 0 ]; then
+	echo "ERROR: $script_name failed to verify $config_file" >&2
+	exit 2
+fi
 
 # output filenames
 NOT_SHIB_IDP_FILENAME="idps-not-shib.txt"
@@ -423,23 +491,20 @@ COMPATIBILITY_SCRIPT_FILENAME="compatibility.sh"
 help_mode=false; quiet_mode=false; verbose_mode=false
 md_file_mode=false
 local_opts=
-while getopts ":hqvc:t:m:r:f:d:" opt; do
+while getopts ":hvqt:m:r:f:d:" opt; do
 	case $opt in
 		h)
 			help_mode=true
-			;;
-		q)
-			quiet_mode=true
-			verbose_mode=false
-			#local_opts="$local_opts -$opt"
 			;;
 		v)
 			quiet_mode=false
 			verbose_mode=true
 			local_opts="$local_opts -$opt"
 			;;
-		c)
-			config_file="$OPTARG"
+		q)
+			quiet_mode=true
+			verbose_mode=false
+			#local_opts="$local_opts -$opt"
 			;;
 		t)
 			connect_timeout="$OPTARG"
@@ -473,59 +538,64 @@ if $help_mode; then
 	exit 0
 fi
 
-# redirect stdout and stderr to the bit bucket
-if $quiet_mode; then
-	exec 1>/dev/null
-	exec 2>/dev/null
-fi
+# redirect stdout to the bit bucket (stderr below)
+$quiet_mode && exec 1>/dev/null
 
-# determine the config file
-if [ -z "$config_file" ]; then
-	config_file="$config_file_default"
+# determine the output directory
+if [ -z "$OUT_DIR" ]; then
+	DO_NOT_PRINT_FILES=true
+	$verbose_mode && printf "$script_name not printing output files\n"
+	# redirect stderr to the bit bucket
+	$quiet_mode && exec 2>/dev/null
 else
-	if [ ! -f "$config_file" ]; then
-		echo "ERROR: $script_name: file does not exist: $config_file" >&2
-		exit 2
+	DO_NOT_PRINT_FILES=false
+	# create the dir if necessary
+	if [ -d "$OUT_DIR" ]; then
+		$verbose_mode && printf "$script_name using output dir: %s\n" "$OUT_DIR"
+	else
+		$verbose_mode && printf "$script_name creating output dir: %s\n" "$OUT_DIR"
+		/bin/mkdir "$OUT_DIR"
+		exit_status=$?
+		if [ $exit_status -ne 0 ]; then
+			echo "ERROR: $script_name failed to create out dir ($exit_status) $OUT_DIR" >&2
+			exit 2
+		fi
 	fi
+	# redirect stderr to a file
+	#$quiet_mode && exec 2>"$ERROR_LOG_FILE"
 fi
 
-# load config file
-load_config $local_opts "$config_file"
-status_code=$?
-if [ $status_code -ne 0 ]; then
-	echo "ERROR: $script_name failed to load $config_file" >&2
-	exit 2
-fi
-
-# check consistency of timeout options
+# check mutual consistency of timeout options
 if [ -n "$max_time" -a -z "$connect_timeout" ]; then
 	echo "ERROR: $script_name: the -m option requires the presence of the -t option" >&2
 	exit 2
 fi
 
-# set default connect timeout if necessary
-if [ -z "$connect_timeout" ]; then
-	connect_timeout=$CONNECT_TIMEOUT_DEFAULT
-else
-	if [ "$connect_timeout" -le 0 ] ; then
-		echo "ERROR: $script_name: connect timeout ($connect_timeout) must be a positive integer" >&2
-		exit 2
-	fi
+# use default connect timeout if necessary
+[ -z "$connect_timeout" ] && connect_timeout=$CONNECT_TIMEOUT_DEFAULT
+
+# check reasonableness of connect timeout
+if [ "$connect_timeout" -le 0 ] ; then
+	echo "ERROR: $script_name: connect timeout ($connect_timeout) must be a positive integer" >&2
+	exit 2
 fi
 
 # compute max time if necessary
-if [ -z "$max_time" ]; then
-	max_time=$(( connect_timeout + 2))
-else
-	if [ "$max_time" -le "$connect_timeout" ]; then
-		echo "ERROR: $script_name: max time ($max_time) must be greater than the connect timeout ($connect_timeout)" >&2
-		exit 2
-	fi
+[ -z "$max_time" ] && max_time=$(( connect_timeout + 2))
+
+# check reasonableness of max time
+if [ "$max_time" -le "$connect_timeout" ]; then
+	echo "ERROR: $script_name: max time ($max_time) must be greater than the connect timeout ($connect_timeout)" >&2
+	exit 2
 fi
 
-# check maximum number of redirects
-if [ -z "$max_redirs" ]; then
-	max_redirs=$MAX_REDIRS_DEFAULT
+# use default max number of redirects if necessary
+[ -z "$max_redirs" ] && max_redirs=$MAX_REDIRS_DEFAULT
+
+# check reasonableness of max number of redirects
+if [ "$max_redirs" -le 0 ] ; then
+	echo "ERROR: $script_name: max number of redirects ($max_redirs) must be a positive integer" >&2
+	exit 2
 fi
 
 # determine the metadata source
@@ -540,91 +610,17 @@ if $md_file_mode; then
 	fi
 fi
 
-# determine the output directory
-if [ -z "$OUT_DIR" ]; then
-	DO_NOT_PRINT_FILES=true
-	$verbose_mode && printf "$script_name not printing output files\n"
-	# redirect stderr to the bit bucket
-else
-	DO_NOT_PRINT_FILES=false
-	# create the dir if necessary
-	if [ -d "$OUT_DIR" ]; then
-		$verbose_mode && printf "$script_name using output dir: %s\n" "$OUT_DIR"
-	else
-		$verbose_mode && printf "$script_name creating output dir: %s\n" "$OUT_DIR"
-		/bin/mkdir "$OUT_DIR"
-		exit_code=$?
-		if [ $exit_code -ne 0 ]; then
-			echo "ERROR: $script_name failed to create dir: $OUT_DIR" >&2
-			exit $exit_code
-		fi
-	fi
-	# redirect stderr to a file
-	$quiet_mode && exec 2>"$ERROR_LOG_FILE"
+if $verbose_mode; then
+	printf "$script_name using connect timeout: %d secs\n" $connect_timeout
+	printf "$script_name using max time: %d secs\n" $max_time
+	printf "$script_name using max redirects: %d\n" $max_redirs
+	
+	$md_file_mode && printf "$script_name using metadata file: %s\n" $md_path
 fi
 
 #####################################################################
 # Initialization
 #####################################################################
-
-if $verbose_mode; then
-	printf "$script_name using source lib directory: %s\n" "$LIB_DIR"
-	for lib_filename in $LIB_FILENAMES; do
-		lib_file="$LIB_DIR/$lib_filename"
-		printf "$script_name sourcing lib file: %s\n" "$lib_file"
-	done
-
-	printf "$script_name using connect timeout: %d secs\n" $connect_timeout
-	printf "$script_name using max time: %d secs\n" $max_time
-	printf "$script_name using max redirects: %d\n" $max_redirs
-fi
-
-# for downstream functions with the same options
-curl_opts="-t $connect_timeout"
-curl_opts="$curl_opts -m $max_time"
-curl_opts="$curl_opts -r $max_redirs"
-
-# for local curl processes
-local_curl_opts="--silent --insecure --tlsv1"
-local_curl_opts="$local_curl_opts --connect-timeout $connect_timeout"
-local_curl_opts="$local_curl_opts --max-time $max_time"
-local_curl_opts="$local_curl_opts --location --max-redirs $max_redirs"
-
-# determine temporary directory
-if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then
-	$verbose_mode && printf "$script_name using existing temporary dir: %s\n" "$TMP_DIR"
-	# use existing temporary directory (remove trailing slash)
-	tmp_dir="${TMP_DIR%%/}/probe_shib_idps_$$"
-elif [ -n "$TMPDIR" ] && [ -d "$TMPDIR" ]; then
-	$verbose_mode && printf "$script_name using system temporary dir: %s\n" "$TMPDIR"
-	# use system temporary directory (remove trailing slash)
-	tmp_dir="${TMPDIR%%/}/probe_shib_idps_$$"
-else
-	# create temporary directory
-	new_dir="$( make_temp_file -d )"
-	if [ ! -d "$new_dir" ] ; then
-		printf "ERROR: $script_name unable to create temporary dir\n" >&2
-		exit 2
-	fi
-	$verbose_mode && printf "$script_name using new temporary dir: %s\n" "$new_dir"
-	# use new temporary directory (remove trailing slash)
-	tmp_dir="${new_dir%%/}/probe_shib_idps_$$"
-fi
-
-# every run of this script gets its own subdir
-if [ -d "$tmp_dir" ]; then
-	echo "ERROR: $script_name: directory already exists: $tmp_dir" >&2
-	exit 2
-fi
-
-# create temporary directory if necessary
-$verbose_mode && printf "$script_name creating temporary subdir: %s\n" "$tmp_dir"
-/bin/mkdir "$tmp_dir"
-status_code=$?
-if [ $status_code -ne 0 ]; then
-	echo "ERROR: $script_name failed to create tmp dir ($status_code) $tmp_dir" >&2
-	exit 2
-fi
 
 # temp file  TODO: store each response separately?
 HTTP_RESPONSE_FILE="${tmp_dir}/http_response.txt"
@@ -644,6 +640,19 @@ else
 	/bin/cat - > "$IN_FILE"
 fi
 $verbose_mode && printf "$script_name processing temp input file: %s\n" "$IN_FILE"
+
+# for downstream functions with the same options
+curl_opts="-t $connect_timeout"
+curl_opts="$curl_opts -m $max_time"
+curl_opts="$curl_opts -r $max_redirs"
+printf "$script_name using curl options: %s\n" "$curl_opts" >> "$log_file"
+
+# for local curl processes
+local_curl_opts="--silent --insecure --tlsv1"
+local_curl_opts="$local_curl_opts --connect-timeout $connect_timeout"
+local_curl_opts="$local_curl_opts --max-time $max_time"
+local_curl_opts="$local_curl_opts --location --max-redirs $max_redirs"
+printf "$script_name using local curl options: %s\n" "$local_curl_opts" >> "$log_file"
 
 #####################################################################
 # Output functions
