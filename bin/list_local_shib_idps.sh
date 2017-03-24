@@ -341,7 +341,8 @@ JSON_OBJECT
 }
 
 print_list_shib_idps () {
-	n=$( echo "$entityIDs" | /usr/bin/wc -l )
+
+	local tab=$( printf '\t' )
 
 	# begin output list
 	printf "[\n"
@@ -356,7 +357,7 @@ print_list_shib_idps () {
 		fi
 		
 		# get the detail line for this IdP
-		details=$( /bin/cat "$list_file" | $_GREP "\t$entityID\t" )
+		details=$( /bin/cat "$list_file" | $_GREP -F "${tab}${entityID}${tab}" )
 		curlExitCode=$( echo "$details" | $_CUT -f1 )
 		httpResponseCode=$( echo "$details" | $_CUT -f2 )
 		location=$( echo "$details" | $_CUT -f3 )
