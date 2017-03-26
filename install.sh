@@ -92,6 +92,7 @@ while read script_file; do
 		exit $exit_status
 	fi
 done <<SCRIPTS
+$script_bin/bin/list_IdP_entityIDs.sh
 $script_bin/bin/probe_shib_idps.sh
 $script_bin/bin/list_local_shib_idps.sh
 $script_bin/bin/summarize_global_shib_idps.sh
