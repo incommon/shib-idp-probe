@@ -17,11 +17,13 @@
 <!--
 	entityIDs_IdP_list_txt.xsl
 	
-	An XSL stylesheet that takes a SAML 2.0 metadata file and lists
-	the IdP entityIDs as plain text. If there is a stringparam 
-	(registrationAuthority) on the command line, the list of 
-	entityIDs is constrained to that registrar, otherwise all IdP 
-	entityIDs are listed.
+	An XSL stylesheet that takes a SAML 2.0 metadata file and lists the 
+	IdP entityIDs as plain text, one per line. If there is a stringparam 
+	(registrationAuthority) on the command line, the list of entityIDs is 
+	constrained to that registrar, otherwise all IdP entityIDs are listed.
+	
+	BUG: Does not handle top-level mdrpi:RegistrationInfo elements:
+	md:EntitiesDescriptor/md:Extensions/mdrpi:RegistrationInfo
 -->
 <xsl:stylesheet version="1.0"
 	xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
@@ -38,10 +40,8 @@
 		<xsl:choose>
 		
 			<!-- if there is no command-line paramter, default to all IdPs -->
-			<xsl:when test="$registrationAuthority = '' or not($registrationAuthority)">
-				<xsl:for-each select="
-					/md:EntitiesDescriptor/md:EntityDescriptor[md:IDPSSODescriptor]
-				">
+			<xsl:when test="not($registrationAuthority) or $registrationAuthority = ''">
+				<xsl:for-each select="//md:EntityDescriptor[md:IDPSSODescriptor]">
 					<xsl:value-of select="@entityID"/>
 					<xsl:text>&#x0a;</xsl:text>
 				</xsl:for-each>
@@ -50,7 +50,7 @@
 			<!-- if there is a command-line paramter, use it -->
 			<xsl:otherwise>
 				<xsl:for-each select="
-					/md:EntitiesDescriptor/md:EntityDescriptor[
+					//md:EntityDescriptor[
 						md:IDPSSODescriptor
 						and
 						md:Extensions/mdrpi:RegistrationInfo[
